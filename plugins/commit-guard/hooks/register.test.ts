@@ -103,9 +103,10 @@ test('워크트리에 gada.ticket 이 있는데 제목에 키가 없으면 묻�
   on('env.get', () => ({ value: '/home/me' }))
   on('process.run', ($: any, e: any) => ({ value: { exitCode: 0, stdout: e.argv.includes('gada.ticket') ? `${ticket}\n` : 'x\n', stderr: '' } }))
   const no = await $.tool.call({ tool: 'Bash', command: 'git -C /r/wt commit -m "fix. [상벌] 옵션 변경"' })
-  expect(String(no.text ?? no.deny)).toContain("'<타입>[ISSUE-9513]. [태그] 내용'")
+  expect(String(no.text ?? no.deny)).toContain("'<타입>[ISSUE-9513]. issue[9513] [태그] 내용'")
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m "fix[ISSUE-9513]. [상벌] issue 번호 빠짐"' })   // [키] 만 있고 issue[번호] 가 없어도 막는다
   expect([ran, asked]).toEqual([0, 0])
-  for (const c of ['git commit -m "fix[ISSUE-9513]. [상벌] 옵션 변경"', 'git commit -m "fix[PROJ-4542]. 안건 키"', 'git commit --amend -m "고침"', 'git commit -F msg.txt'])
+  for (const c of ['git commit -m "fix[ISSUE-9513]. issue[9513] [상벌] 옵션 변경"', 'git commit -m "fix[PROJ-4542]. issue[4542] 안건 키"', 'git commit --amend -m "고침"', 'git commit -F msg.txt'])
     await $.tool.call({ tool: 'Bash', command: c })
   expect([ran, asked]).toEqual([4, 4])
   ticket = 'already.ts'   // 키 꼴이 아닌 값은 무시

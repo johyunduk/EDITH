@@ -174,12 +174,13 @@ export function repoLabel(top: string, common?: string) {
   return repo && repo !== name ? `${repo} · 워크트리 ${name}` : name
 }
 
-// 티켓키 — 워크트리 설정 gada.ticket(PROJ-<id>·ISSUE-<id>, gada-tree 가 건다)이 있는데 커밋 제목에 [PROJ-…]·[ISSUE-…] 가 없으면 그 키를 돌려준다.
+// 티켓키 — 워크트리 설정 gada.ticket(PROJ-<id>·ISSUE-<id>, gada-tree 가 건다)이 있는데 커밋 제목에 [PROJ-…]·[ISSUE-…] 나 issue[<번호>] 가 없으면 그 키를 돌려준다.
+// issue[<번호>] 는 팀 배포 알림이 커밋 첫 줄에서 읽는 꼴이다(2026-12-01) — [PROJ-…] 는 work-share 가 안건을 묶는 데 써서 둘 다 둔다.
 // 예전 git 훅(prepare-commit-msg)은 레포마다 링크라 맥을 옮기면 깨져서 여기로 옮겼다. 고쳐 끼우지 않고 막아서 Claude 가 제목을 다시 쓰게 한다.
 // ponytail: amend·-F 파일·못 읽은 제목(편집기)은 보지 않는다 — 사람이 터미널에서 하는 커밋도 못 본다
-const TICKET = /^(PROJ|ISSUE)-\d+$/, HAS_KEY = /\[(PROJ|ISSUE)-\d+\]/
+const TICKET = /^(PROJ|ISSUE)-\d+$/, HAS_KEY = /\[(PROJ|ISSUE)-\d+\]/, HAS_ISSUE = /issue\[\d+\]/
 export async function missingKeys($: any, command: string) {
-  const items = parse(command).filter(it => it.op === 'commit' && it.title && !/^\(.+ 파일의 내용\)$/.test(it.title) && !it.notes.some(n => n.startsWith('amend')) && !HAS_KEY.test(it.title))
+  const items = parse(command).filter(it => it.op === 'commit' && it.title && !/^\(.+ 파일의 내용\)$/.test(it.title) && !it.notes.some(n => n.startsWith('amend')) && !(HAS_KEY.test(it.title) && HAS_ISSUE.test(it.title)))
   if (!items.length) return []
   const home = (await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE')) ?? '~'
   const keys = await Promise.all(items.map(it => gitIn($, home, it.dirs)('config', '--get', 'gada.ticket')))
@@ -298,7 +299,7 @@ export function register(on: any, options: { enabled?: boolean } = {}) {
     // ponytail: 워크플로 agent 도 목록에 없어 여기서 막힌다 — 커밋은 메인 대화나 subagent 에서
     if (e.agentId && !(await $.agent.list()).some((a: any) => a.id === e.agentId)) return { deny: `git ${what} 는 메인 대화에서만 — 이 loop 에서는 사용자에게 물을 수 없어 막았다` }
     const keys = await missingKeys($, e.command).catch(() => [])   // 못 풀면 그냥 묻는다
-    if (keys.length) return { deny: `커밋 제목에 티켓키가 없다(워크트리 gada.ticket = ${keys.join(', ')}) — 제목을 '<타입>[${keys[0]}]. [태그] 내용' 꼴로 고쳐 다시 커밋한다` }
+    if (keys.length) return { deny: `커밋 제목에 티켓키 · issue[번호] 가 없다(워크트리 gada.ticket = ${keys.join(', ')}) — 제목을 '<타입>[${keys[0]}]. issue[${keys[0].replace(/^\D+-/, '')}] [태그] 내용' 꼴로 고쳐 다시 커밋한다` }
     const cmd = e.command.length > 400 ? `${e.command.slice(0, 400)}…` : e.command
     const told = await describe($, e.command).catch(() => undefined), hit = told?.main
     // 맨 위에 왜 하는지 — 도구 호출의 설명(description). 커밋으로 못 푼 명령(commit-tree 등)은 이것만이 까닭이다
