@@ -152,7 +152,7 @@ if (req.method === 'POST' && path === '/api/note') {
 
 ### 답 태그 — 답을 색 상자로
 
-에이전트 답에 아래 꼴의 인용문이 있으면 대화 칸이 색 상자로 그립니다(터미널 · GitHub 에서는 그냥 인용문). 이 꼴은 함께 설치되는 Claude 플러그인 `answer-order` 가 세션 시작 · 압축 뒤마다 Claude 에게 알려 줍니다 — 꼴을 바꾸려면 `plugins/answer-order/rules.md`(README 「답을 결론부터」).
+에이전트 답에 아래 꼴의 인용문이 있으면 대화 칸이 색 상자로 그립니다(터미널 · GitHub 에서는 그냥 인용문). 이 꼴은 함께 설치되는 Claude 플러그인 `answer-order` 가 Claude 의 시스템 프롬프트에 붙여 알려 줍니다 — 꼴을 바꾸려면 `plugins/answer-order/rules.md`(README 「답을 결론부터」).
 
 ```
 > [!결론]

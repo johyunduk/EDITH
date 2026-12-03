@@ -211,7 +211,7 @@ Claude Code 에는 세션끼리 주고받는 `SendMessage`(대상은 `ListAgents
 
 [`plugins/answer-order`](plugins/answer-order) 는 Claude 가 답을 결론부터, `> [!결론]` · `> [!할 일]` · `> [!주의]` · `> [!확인 못 함]` · `> [!커밋]` 태그 인용문으로 쓰게 하는 mod 입니다. EDITH 대화 화면이 이 인용문을 색 상자로 그립니다(터미널 · GitHub 에서는 그냥 인용문). 설치기가 함께 깝니다.
 
-- 세션 시작 · `/clear` · 압축 뒤마다 [`rules.md`](plugins/answer-order/rules.md) 를 Claude 맥락에 끼워 넣습니다. 모델 호출은 없습니다.
+- [`rules.md`](plugins/answer-order/rules.md) 를 Claude 의 시스템 프롬프트 끝에 붙입니다(모듈 훅 — Windows · macOS 같게, 압축 뒤에도 그대로). 모델 호출은 없습니다.
 - 한 세션에서만 그만두려면 Claude 에게 「답순서 꺼」. 통째로 빼려면 `claude plugin disable answer-order@edith`.
 - 꼴을 바꾸려면 `rules.md` 를 고치고 `plugin.json` 버전을 올린 뒤 `claude plugin update answer-order@edith` — 새 세션부터 씁니다.
 
