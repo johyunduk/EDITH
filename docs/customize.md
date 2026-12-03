@@ -55,7 +55,7 @@ git merge upstream/main     # 템플릿으로 만든 레포는 처음 한 번 --
 | `src/settings.ts` | 설정 화면의 플러그인 켜짐(`claude plugin configure <플러그인>@edith`) — 켜고 끌 플러그인은 `PLUGINS` |
 | `src/machines.ts` | 다른 기기의 EDITH — `machines.json`, SSH 터널, 그 기기의 열쇠 붙은 주소 |
 | `src/config.ts` · `src/sh.ts` | 경로(설정·데이터 폴더), 프로세스 실행 도우미 |
-| `src/env.ts` | 자식 프로세스 환경 허용 목록(`allowedEnv`) — herdr 서버 · `claude -p` · 받기 충돌 고치기 claude 에 EDITH 환경을 통째로 넘기지 않는다(셸에 내보낸 열쇠를 pane 의 Claude 가 못 보게). 공방 명령 노드 · 런 단추는 그대로 다 물려준다 |
+| `src/env.ts` | 자식 프로세스 환경 허용 목록(`allowedEnv`) — herdr 서버 · `claude -p` · 받기 충돌 고치기 claude 에 EDITH 환경을 통째로 넘기지 않는다(셸에 내보낸 열쇠를 pane 의 Claude 가 못 보게). Windows 는 pane 이 환경변수를 다시 읽지 않아 다 넘기고 열쇠처럼 보이는 이름(`…_KEY` · `TOKEN` · `SECRET` · `PASSWORD` 등)만 뺀다. 공방 명령 노드 · 런 단추는 그대로 다 물려준다 |
 | `src/topic.ts` | 대화 주제 — 에이전트 pane 마다 Haiku 로 뽑은 한 줄(`~/.local/share/edith/topics.json`). 상태가 바뀐 pane 에 새로 시킨 말이 있을 때만 다시 뽑고(서버 `withTopics`), pane 목록의 `topic` 으로 시킨 말 띠 · 카드 · 상태 목록 · 알림에 보인다 |
 | `src/memo.ts` · `web/src/Memo.tsx` | 빠른 메모 — 머리줄 EDITH 를 누르면 뜨는 창, `~/.local/share/edith/memos.json`(`/api/memos`) |
 | `web/src/App.tsx` | 머리줄 · 화면 고르기 · 승인 대기 알림 · 새 코드 알림(다시 켜기) |
