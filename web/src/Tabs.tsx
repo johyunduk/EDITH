@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { HerdrView } from './api.ts';
 import { Icon, TERMINAL } from './ui.tsx';
-import { DOT, DRAG_PANE, Kind, carrying, paneText } from './herdrUi.tsx';
+import { DOT, DRAG_PANE, Kind, Satellite, carrying, paneText } from './herdrUi.tsx';
 import { runNo } from './runFlow.ts';
 import { clean, close, current, move, navigate, open, restore, route, tabKey, type Tabs } from './tabs.ts';
 
@@ -63,13 +63,13 @@ addEventListener('click', newTabClick, true);
 addEventListener('auxclick', newTabClick, true);
 
 // 탭에 보일 것 — herdr pane 은 상태 점 · 에이전트 아이콘 · pane 이름, 나머지는 메뉴 아이콘 · 이름(런은 번호까지)
-type Look = { icon: ReactNode; text: string; pane?: true; status?: string | null; push?: string; where?: string };
+type Look = { icon: ReactNode; text: string; pane?: true; status?: string | null; push?: string; behind?: true; where?: string };
 function look(hash: string, data?: HerdrView): Look {
   const r = route(hash);
   if (r.view === 'herdr' && r.id) {
     const p = data?.panes.find(x => x.id === r.id);
     if (!p) return { icon: <Icon className="size-3.5 text-muted-foreground">{TERMINAL}</Icon>, text: data ? '닫힌 pane' : r.id };
-    return { icon: <Kind agent={p.agent} />, text: paneText(p), pane: true, status: p.status, push: p.push, where: data?.workspaces.find(w => w.workspace_id === p.workspace)?.label };
+    return { icon: <Kind agent={p.agent} />, text: paneText(p), pane: true, status: p.status, push: p.push, behind: p.behind, where: data?.workspaces.find(w => w.workspace_id === p.workspace)?.label };
   }
   const n = r.view === 'runs' ? r.id?.match(/^\d+/)?.[0] : undefined;
   const text = n ? `${MENU.runs} ${runNo(Number(n))}` : r.view === 'runs' && r.id?.startsWith('schedule/') ? '런 · 스케줄'
@@ -130,7 +130,7 @@ export function TabBar({ data, asked }: { data?: HerdrView; asked: number }) {
               onAuxClick={e => { if (e.button === 1) set(close(state, t.id)); }}
               className={`relative flex h-8 max-w-60 shrink-0 items-center rounded-lg border text-[0.8125rem] transition-colors ${tone} ${mark}`}>
               <button aria-current={on ? 'page' : undefined} onClick={() => set({ ...state, active: t.id })} className="flex h-full min-w-0 items-center gap-1.5 pr-1 pl-2.5">
-                {l.pane && <span className={`size-2 shrink-0 rounded-full ${DOT[l.status ?? ''] ?? 'bg-muted-foreground/30'}`} />}
+                {l.pane && <span className={`relative size-2 shrink-0 rounded-full ${DOT[l.status ?? ''] ?? 'bg-muted-foreground/30'}`}>{l.behind && <Satellite />}</span>}
                 {l.icon}<span className="truncate">{l.text}</span>
                 {wait && <span className="shrink-0 text-xs font-bold">{l.push ? `${l.push} 푸시 대기` : '승인 대기'}</span>}
               </button>

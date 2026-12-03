@@ -1,7 +1,7 @@
 // 알림함 — 에이전트가 승인 대기·끝남이 된 순간을 내역으로 쌓는다(이 브라우저에 최근 100개, 저장이 막혀도 동작).
 // 헤더 종 버튼에 지금 확인이 필요한 수(승인 대기가 있으면 주황), 누르면 내역, 항목을 누르면 그 pane 으로 간다.
 // 화면이 열려 있는 동안 바뀐 것만 잡힌다 — 닫혀 있던 사이에 그렇게 된 pane 은 다음에 열 때 그 시각으로 들어온다.
-// 알림마다 그때 시킨 말과 답 첫 줄(asks.ts)을 받아 같이 둔다 — 나중에 그 pane 에 다른 일을 시켜도 지난 알림은 그때 일로 남게.
+// 알림마다 그때 대화 주제(없으면 시킨 말)와 답 첫 줄(asks.ts)을 받아 같이 둔다 — 나중에 그 pane 에 다른 일을 시켜도 지난 알림은 그때 일로 남게.
 import { useEffect, useRef, useState } from 'react';
 import { get, type HerdrView } from './api.ts';
 import { Kind, paneText } from './herdrUi.tsx';
@@ -44,7 +44,7 @@ export function useAlerts(data?: HerdrView) {
       if (a.ask !== undefined || asked.current.has(a.id) || (a.agent !== 'claude' && a.agent !== 'codex') || Date.now() - a.at > 60_000) continue;
       asked.current.add(a.id);
       setTimeout(() => void get<Asks>(`/api/herdr/panes/${a.pane}/asks`)
-        .then(r => update(l => l.map(x => x.id === a.id ? { ...x, ask: r.asks[0]?.text ?? '', answer: r.answer?.text } : x)))
+        .then(r => update(l => l.map(x => x.id === a.id ? { ...x, ask: r.topic ?? r.asks[0]?.text ?? '', answer: r.answer?.text } : x)))
         .catch(() => undefined), 1500);
     }
   }, [list]);   // eslint-disable-line react-hooks/exhaustive-deps -- update 는 setList 만 쓴다

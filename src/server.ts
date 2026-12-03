@@ -10,9 +10,11 @@ import { basename, extname, join, resolve, sep } from 'node:path';
 import { hostname, userInfo } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { CONFIG_DIR, DATA_DIR, HOME, REPO } from './config.ts';
-import { choose, close, control, focus, folders, history, keys, live, movePane, moveWorkspace, newWorkspace, prompt, ratio, renameTab, signature, snapshot, split, start, statusline, knowLimits, streamPane, watch, withPush, workspaceAction, type Usage } from './herdr.ts';
+import { choose, close, control, focus, folders, history, keys, live, movePane, moveWorkspace, newWorkspace, prompt, ratio, renameTab, signature, snapshot, split, start, statusline, knowLimits, streamPane, sessionOf, watch, withBehind, withPush, workspaceAction, type Usage } from './herdr.ts';
 import { backgroundTasks, chat, checkAlive, claudeStarted, codexUsage, compacts, remoteControl, taskOutput } from './chat.ts';
 import { lastAsks } from '../web/src/asks.ts';
+import { refreshTopic, topicOf } from './topic.ts';
+import { loadMemos, memoOp, saveMemos } from './memo.ts';
 import { commands, findFiles } from './complete.ts';
 import { firstLine } from './sh.ts';
 import { branches, diff } from './diff.ts';
@@ -56,6 +58,23 @@ function watchHerdr() {
       if (sig !== lastHerdr) { lastHerdr = sig; for (const c of clients) c.write('event: herdr\ndata:\n\n'); }
     }).catch(() => undefined), 100);
   });
+}
+
+// 대화 주제(src/topic.ts) — 상태가 바뀐 에이전트 pane(말을 보내 일하기 시작 · 끝남 · EDITH 를 막 켬)은 뒤에서 주제를 새로 뽑는다.
+// 새로 시킨 말이 없으면 Haiku 를 부르지 않는다. 기록이 상태보다 조금 늦게 써져서 잠깐 뒤에. 뽑아 둔 주제는 pane 목록에 topic 으로 싣는다.
+type Snap = Awaited<ReturnType<typeof snapshot>>;
+const topicKey = (id: string) => sessionOf(id)?.value ?? id;
+const topicWas = new Map<string, string | null>();
+function withTopics<T extends Snap>(s: T) {
+  const agents = s.panes.filter(p => p.agent === 'claude' || p.agent === 'codex');
+  for (const id of topicWas.keys()) if (!agents.some(p => p.id === id)) topicWas.delete(id);
+  for (const p of agents) {
+    if (topicWas.get(p.id) === p.status) continue;
+    topicWas.set(p.id, p.status);
+    const others = s.panes.filter(x => x.agent === p.agent && x.cwd === p.cwd && x.id !== p.id).map(x => x.title);
+    setTimeout(() => { try { void refreshTopic(topicKey(p.id), chat(p.id, p.agent!, p.cwd, p.title, others).items); } catch { /* 기록을 못 읽음 */ } }, 1500);
+  }
+  return { ...s, panes: s.panes.map(p => { const topic = agents.includes(p) && topicOf(topicKey(p.id)); return topic ? { ...p, topic } : p; }) };
 }
 
 const lastUsage = new Map<string, Usage>();
@@ -413,7 +432,15 @@ export function serve(port: number) {
         return await setSetting(b.key, b.on).then(v => reply(res, 200, v), fail);
       }
       if (req.method === 'POST' && path === '/api/upload') return reply(res, 200, { path: upload(await body(req, UPLOAD_MAX * 1.4) as Record<string, unknown>) });
-      if (path === '/api/herdr') return reply(res, 200, await withPush(await snapshot()));   // 승인 대기 pane 은 main 푸시인지(push)도
+      // 빠른 메모 — 머리줄 EDITH 를 누르면 뜨는 창(web/src/Memo.tsx). 쓰기는 남기기 · 지우기 뒤 목록 전체를 돌려준다
+      if (path === '/api/memos' && req.method === 'GET') return reply(res, 200, loadMemos());
+      if (path === '/api/memos' && req.method === 'POST') {
+        const next = memoOp(loadMemos(), await body(req) as { op?: unknown; text?: unknown; at?: unknown });
+        if (typeof next === 'string') return reply(res, 400, next);
+        saveMemos(next);
+        return reply(res, 200, next);
+      }
+      if (path === '/api/herdr') return reply(res, 200, withTopics(await withBehind(await withPush(await snapshot()))));   // 승인 대기 pane 은 main 푸시인지(push)도, 대기 · 끝남 Claude pane 은 뒤에서 도는 일(behind)도
       // 이 화면을 어디서 보는지 — 들어온 포트가 이 서버 포트와 다르면 다른 기기가 SSH 터널로 연 것(machines.ts)
       if (path === '/api/view') { const board = deployBoardUrl(), editor = runEditorUrl(); return reply(res, 200, { remote: hp !== String(port), host: machineName, version: VERSION, shot: canShoot, stale: stale(), web: webBuilt(), restart: canRestart, ...(board ? { board } : {}), ...(editor ? { editor } : {}) }); }
       if (req.method === 'POST' && path === '/api/restart') {
@@ -482,7 +509,7 @@ export function serve(port: number) {
         if (!p) return reply(res, 404, 'pane 없음');
         if (p.agent !== 'claude' && p.agent !== 'codex') return reply(res, 200, { asks: [] });
         const others = snap.panes.filter(x => x.agent === p.agent && x.cwd === p.cwd && x.id !== p.id).map(x => x.title);
-        return reply(res, 200, lastAsks(chat(p.id, p.agent, p.cwd, p.title, others).items));
+        return reply(res, 200, { ...lastAsks(chat(p.id, p.agent, p.cwd, p.title, others).items), topic: topicOf(topicKey(p.id)) });
       }
       if (h && req.method === 'POST') {
         const b = await body(req) as { text?: unknown; key?: unknown; scroll?: unknown };

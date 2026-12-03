@@ -15,6 +15,7 @@ import { copyOnSelect, toast } from './copy.ts';
 import { CleanSheet, DeployPage } from './Deploy.tsx';
 import { TodayPage } from './Today.tsx';
 import { Icon } from './ui.tsx';
+import { MemoButton } from './Memo.tsx';
 import { APP_NAME, applyTheme, readTheme } from './theme.ts';
 import { runNo } from './runFlow.ts';
 import { route } from './tabs.ts';
@@ -87,9 +88,12 @@ export default function App() {
             <rect x="2.5" y="3.5" width="15" height="13" rx="2.5" /><path d="M7.5 3.5v13" />{side && <path d="M4.6 7.5h1M4.6 10h1M4.6 12.5h1" strokeLinecap="round" />}
           </svg>
         </button>
-        <span className="flex items-center gap-2 text-lg font-bold tracking-[0.08em]">
-          <Icon className="brand-mark size-6 text-primary">{HEX}<path d="M12 22V12M12 12 3.3 7M12 12l8.7-5" /></Icon>{APP_NAME}
-        </span>
+        {/* 누르면 빠른 메모 창 */}
+        <MemoButton>
+          <span className="flex items-center gap-2 text-lg font-bold tracking-[0.08em]">
+            <Icon className="brand-mark size-6 text-primary">{HEX}<path d="M12 22V12M12 12 3.3 7M12 12l8.7-5" /></Icon>{APP_NAME}
+          </span>
+        </MemoButton>
         <TabBar data={herdr.data} asked={asked} />
         {err?.includes('401') && <span className="text-sm text-destructive">열쇠 없음 — 터미널에서 edith 를 다시 치면 열쇠 붙은 주소로 열린다</span>}
         <span className="ml-auto flex items-center gap-2 py-1">

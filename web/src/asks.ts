@@ -2,16 +2,16 @@
 // 서버(/api/herdr/panes/<id>/asks — 사이드바 카드·상태 목록·알림함)와 대화 칸 띠가 같이 쓴다.
 export type AskItem = { t: number; kind: string; text: string; from?: string; at?: number };
 export type Ask = { t: number; text: string; from?: string; at?: number };
-export type Asks = { asks: Ask[]; answer?: { t: number; text: string } };
+export type Asks = { asks: Ask[]; answer?: { t: number; text: string }; topic?: string };   // topic — 뽑아 둔 대화 주제(서버 src/topic.ts)
 
 // 런이 보낸 재촉(runner.ts)과 / 명령 · ! 셸 명령은 시킨 일이 아니다
 const NUDGE = /^(결과 파일\(|사용량 한도가 풀렸다)/;
-const isAsk = (i: AskItem) => i.kind === 'peer' || (i.kind === 'user' && !/^[/!]/.test(i.text.trim()) && !NUDGE.test(i.text.trim()));
+export const isAsk = (i: AskItem) => i.kind === 'peer' || (i.kind === 'user' && !/^[/!]/.test(i.text.trim()) && !NUDGE.test(i.text.trim()));
 // 「응 해줘」·「1번」 처럼 짧은 말은 그것만으로 무슨 일인지 모른다 — 그 앞의 말을 같이
 const SHORT = 20;
 const cut = (s: string, n: number) => s.length > n ? `${s.slice(0, n)}…` : s;
 // 붙여 넣은 글은 기록에 <pasted_content id="…"> 로 감싸여 남는다
-const clean = (s: string) => s.replace(/<\/?pasted_content[^>]*>/g, '').trim();
+export const clean = (s: string) => s.replace(/<\/?pasted_content[^>]*>/g, '').trim();
 
 // 답 첫 줄 — 마크다운 꾸밈(#·**·`·- )을 벗긴 첫 글 줄
 export function firstLine(md: string) {

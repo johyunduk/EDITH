@@ -283,6 +283,13 @@ test('보내는 글 · 결과 파일', () => {
   const u = promptFor({ ...r, unattended: true }, s, '/runs/1', '/runs/1/nodes/be.b1/1/result.json');
   assert.match(u, /무인 런이다 — .*질문 창으로 묻지 말고/);
   assert.doesNotMatch(u, /질문 창으로 묻는다/);
+  // 읽히는 스킬 파일은 내용을 글 끝에 붙이고, 줄은 「그대로 넣었다」 로
+  const sd = mkdtempSync(join(tmpdir(), 'edith-prompt-'));
+  writeFileSync(join(sd, 'SKILL.md'), '# 계획\n하는 법\n');
+  const inl = promptFor(r, { ...s, skill: join(sd, 'SKILL.md') }, '/runs/1', '/r.json');
+  rmSync(sd, { recursive: true });
+  assert.match(inl, /그대로 넣었다\(파일을 다시 읽지 않는다\)/);
+  assert.ok(inl.endsWith('--- 단계 지시 ---\n# 계획\n하는 법'), inl);
   assert.deepEqual(parseResult('{"결과":"통과","요약":"됨"}'), { result: '통과', summary: '됨', reason: undefined });
   assert.deepEqual(parseResult('{"결과":"건너뜀","한줄":" 노션 원본 없음 — 넘어감 ","요약":"노션 원본이 없다"}'), { result: '건너뜀', summary: '노션 원본이 없다', line: '노션 원본 없음 — 넘어감', reason: undefined });
   assert.equal(typeof parseResult('{"결과":"ok"}'), 'string');

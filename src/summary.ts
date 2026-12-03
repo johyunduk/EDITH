@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DATA_DIR } from './config.ts';
 import { sh } from './sh.ts';
+import { allowedEnv } from './env.ts';
 
 const FILE = join(DATA_DIR, 'summaries.json');
 const BIG = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|composer\.lock|Cargo\.lock)$|\.min\.(js|css)$|(^|\/)(dist|build)\//;
@@ -35,7 +36,7 @@ export function split(text: string) {
 export async function claudeJson(prompt: string, input: string, model = 'haiku') {
   // ponytail: Windows 에서 npm 으로 깐 claude(.cmd)는 셸 없이 못 띄운다 — 네이티브 설치(claude.exe)만 된다
   const r = await sh('claude', ['-p', prompt, '--model', model, '--tools', '', '--strict-mcp-config', '--no-session-persistence',
-    '--output-format', 'json', '--settings', '{"disableAllHooks":true}'], { input, cwd: tmpdir(), timeoutMs: 180_000 });
+    '--output-format', 'json', '--settings', '{"disableAllHooks":true}'], { input, cwd: tmpdir(), timeoutMs: 180_000, env: allowedEnv() });
   const out = JSON.parse(r.stdout) as { result?: string; is_error?: boolean };
   const text = out.result ?? '';
   if (out.is_error) throw new Error(`요약 실패: ${text.slice(0, 200)}`);

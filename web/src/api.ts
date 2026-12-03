@@ -11,6 +11,8 @@ export type HPane = {
   id: string; tab: string; workspace: string; agent: string | null; name: string | null; status: string | null;
   title: string; cwd: string; focused: boolean; cols: number; rows: number;
   push?: string;   // 승인 대기 중 main · master 푸시를 묻고 있으면 그 브랜치(서버 withPush — 커밋 지킴이 머리표)
+  behind?: true;   // 대기 · 끝남인데 뒤에서 셸 · 모니터 · 에이전트가 도는 Claude pane(서버 withBehind)
+  topic?: string;   // 에이전트 pane 의 대화 주제 한 줄(서버 src/topic.ts — Haiku 로 뽑아 둔 것)
 };
 type Box = { x: number; y: number; w: number; h: number };
 export type HSplit = Box & { path: boolean[]; dir: string; ratio: number };

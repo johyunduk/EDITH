@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chainView, claudeChip, columns, dropShared, foldOf, merge, notionUrl, pastDays, phases, short, stageOf, statusOf } from '../web/src/runFlow.ts';
+import { claudeChip, columns, dropShared, firstChecks, homePhase, mainOutputs, merge, notionUrl, pastDays, phaseTime, phases, short, statusOf } from '../web/src/runFlow.ts';
 import type { FlowStep } from '../web/src/stepFlow.ts';
 
 // 맨 위: 엔진 i(체인 a · b) → 체인 p → be 갈래(체인 d → e) · fe 갈래(체인 f) → 체인 j. p 에 고치는 노드 x.
@@ -28,24 +28,6 @@ test('런 흐름 칸 — 이어진 갈래 단계는 갈래마다 줄 하나로 �
     ['i', 'p', 'be:d>e | fe:f', 'j']);
 });
 
-test('산출물 단계 — 만든 노드가 든 큰 단계(고치는 노드 포함), 노드가 없거나 모르면 첫 단계', () => {
-  const m = stageOf(phases(STEPS), ['d.1', undefined, 'p.x', '없는.노드', 'j.1']);
-  assert.deepEqual([...m].filter(([, v]) => v.length), [['i', [1, 3]], ['p', [2]], ['d', [0]], ['j', [4]]]);
-  assert.deepEqual([...stageOf([], ['d.1'])], []);
-});
-
-test('결과물 판 처음 펼침 — 지금 + 바로 앞(갈래 안 · 앞 칸 · 앞 갈래들의 끝), 그보다 앞 칸은 덱, 지금이 없으면 모두 덱', () => {
-  const cols = columns(phases(STEPS)), f = (now: string[], idle: string[] = []) => {
-    const r = foldOf(cols, p => now.includes(p.id), p => idle.includes(p.id));
-    return [[...r.open].sort().join(), r.deck];
-  };
-  assert.deepEqual(f(['e']), ['d,e', 2]);           // be 갈래 둘째 — 그 갈래의 앞
-  assert.deepEqual(f(['d']), ['d,p', 1]);           // 갈래 첫 단계 — 앞 칸(계획)
-  assert.deepEqual(f(['j']), ['e,f,j', 2]);         // 합친 뒤 — 갈래마다 마지막
-  assert.deepEqual(f(['j'], ['f']), ['e,j', 2]);    // 건너뛴 갈래 끝은 빼고
-  assert.deepEqual(f([]), ['', 4]);                 // 끝난 런 — 모두 덱
-});
-
 test('런 흐름 상태 — 하나라도 돌면 live, 다 끝(건너뜀 포함)이면 done, 몇은 끝이면 part', () => {
   assert.equal(statusOf(['done', 'running', 'wait']), 'live');
   assert.equal(statusOf(['done', 'skipped']), 'done');
@@ -55,18 +37,36 @@ test('런 흐름 상태 — 하나라도 돌면 live, 다 끝(건너뜀 포함)�
   assert.equal(merge(['done', 'live']), 'live');
 });
 
-test('타임라인 체인 — 지금 · 끝(끝난 차례) · 남음, 맨 위 노드는 혼자, 고치는 노드는 돌았을 때만', () => {
-  const steps = [{ key: 'a.x', group: 'a.' }, { key: 'a.y', group: 'a.' }, { key: 'a.fx', group: 'a.', fixOnly: true }, { key: 'b.x', group: 'b.' },
-    { key: 's.x', group: 's.' }, { key: 'p.x', group: 'p.' }, { key: 'p.y', group: 'p.' }, { key: 'c.x', group: 'c.' }, { key: 'end', group: '' }];
-  const st: Record<string, [string, number]> = { 'a.x': ['done', 1], 'a.y': ['done', 1], 'a.fx': ['wait', 0], 'b.x': ['running', 1], 's.x': ['skipped', 0],
-    'p.x': ['done', 1], 'p.y': ['wait', 0], 'c.x': ['wait', 0], end: ['wait', 0] };
-  const node = (k: string) => ({ state: st[k][0], attempt: st[k][1] }), at = (k: string) => ({ 'a.y': 20, 's.x': 10 } as Record<string, number>)[k] ?? 0;
-  const v = chainView(steps, node, at, ['b.x'], false);
-  assert.deepEqual([v.now, v.done, v.ahead], [['b.', 'p.'], ['s.', 'a.'], ['c.', 'end']]);   // p 는 시작했고 덜 끝나 지금, 끝은 끝난 차례(s 가 먼저)
-  assert.deepEqual([v.keys('a.'), v.of('end')], [['a.x', 'a.y'], 'end']);
-  st['a.fx'] = ['running', 1];
-  assert.deepEqual(chainView(steps, node, at, ['a.fx'], false).now, ['a.', 'b.', 'p.']);   // 고치는 노드가 돌면 그 체인이 다시 지금
-  assert.deepEqual(chainView(steps, node, at, [], true).ahead, []);   // 끝난 런은 남은 체인을 보이지 않는다
+test('레일 처음 단계 — 지금, 없으면 마지막으로 끝난 단계(건너뛴 것 빼고), 그것도 없으면 첫 단계', () => {
+  const ps = phases(STEPS), pick = (st: Record<string, string>, idle: string[] = []) =>
+    homePhase(ps, p => (st[p.id] ?? 'wait') as 'live' | 'done' | 'part' | 'wait', p => idle.includes(p.id));
+  assert.equal(pick({ i: 'done', p: 'done', d: 'live' }), 'd');
+  assert.equal(pick({ i: 'done', p: 'done', f: 'done' }, ['f']), 'p');
+  assert.equal(pick({}), 'i');
+  assert.equal(homePhase([], () => 'wait', () => false), undefined);
+});
+
+test('단계 걸린 시간 — 시도마다 일한 시간 합, 도는 시도는 지금까지(답 기다림 뺌), 다른 노드 · 줄은 안 센다', () => {
+  const es = [
+    { kind: 'node', t: 1000, keys: ['a'], tone: 'done', work: 300 },
+    { kind: 'rewind', t: 1500, keys: ['a'] },
+    { kind: 'node', t: 2000, keys: ['b'], tone: 'done', work: 50 },
+    { kind: 'node', t: 5000, keys: ['a'], tone: 'now', human: 400 },
+  ];
+  assert.deepEqual(phaseTime(es, ['a'], 6000), { start: 1000, took: 300 + 600 });
+  assert.equal(phaseTime(es, ['x'], 6000), undefined);
+});
+
+test('산출물 줄 — 판에 올린 것 · 요약이 고른 것만 줄로, 하나도 없으면 모두 줄로', () => {
+  const outs = [{ label: 'ERD', board: true }, { label: '기록' }, { label: '가이드' }];
+  assert.deepEqual(mainOutputs(outs, ['가이드']), { main: [0, 2], rest: [1] });
+  assert.deepEqual(mainOutputs([{ label: 'a' }, { label: 'b' }]), { main: [0, 1], rest: [] });
+});
+
+test('확인할 것 — 묶음 차례대로 앞 n개만', () => {
+  const gs = [{ title: '가', items: ['1', '2'] }, { title: '나', items: ['3', '4'] }, { title: '다', items: ['5'] }];
+  assert.deepEqual(firstChecks(gs, 3).map(g => [g.title, g.items]), [['가', ['1', '2']], ['나', ['3']]]);
+  assert.equal(firstChecks(gs, Infinity).length, 3);
 });
 
 test('사람용 한 줄 — 요약의 첫 문장(「—」 앞)만, 길면 자른다', () => {

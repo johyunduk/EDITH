@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, sep } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { CONFIG_DIR, DATA_DIR } from './config.ts';
-import { bgShells, keys, limitHit, limitReset, newWorkspace, newWorktree, promptAgent, snapshot, split, start, statusline } from './herdr.ts';
+import { keys, limitHit, limitReset, newWorkspace, newWorktree, promptAgent, snapshot, split, start, statusline, runsBehind } from './herdr.ts';
 import { firstLine } from './sh.ts';
 import { skills } from './skills.ts';
 import type { Ev } from './analysis.ts';
@@ -338,19 +338,24 @@ export function unattend(r: Run) {
 const ASK = '사람에게 물을 것이 있으면 질문 창으로 묻는다.';
 const NO_ASK = '무인 런이다 — 사람이 답하지 않는다. 질문 창으로 묻지 말고, 정할 것은 추천 · 안전한 쪽으로 정해 진행한 뒤 그 가정을 요약에 「가정:」 으로 적는다.';
 
-// 스킬 노드에 보내는 글 — 공통 규칙 · 단계 지시 · 폴더 · 결과 파일을 줄로
+// 스킬 노드에 보내는 글 — 공통 규칙 · 단계 지시 · 폴더 · 결과 파일을 줄로.
+// 스킬 파일은 내용을 글 끝에 그대로 붙인다 — 노드마다 Claude 가 그 파일부터 여는 왕복을 없앤다. 못 읽으면 예전처럼 경로만.
 export function promptFor(r: Run, s: Step, dir: string, res: string, extra: string[] = []) {
+  const body = (() => { try { return readFileSync(s.skill!, 'utf8').trimEnd(); } catch { return ''; } })();
   return [
     `[EDITH 런 #${r.id} · ${where(s)}]`,
     ...(s.track ? [`갈래: ${s.track} — 다른 갈래가 같은 작업 폴더에서 동시에 돈다. 이 갈래 일만 한다.`] : []),
     ...(s.common ? [`공통 규칙: ${s.common}`] : []),
-    `단계 지시: ${s.skill} — 이 파일을 읽고 그대로 한다. 이 노드 하나만 하고 다음 노드로 넘어가지 않는다.`,
+    body.trim()
+      ? `단계 지시: ${s.skill} — 내용을 이 글 맨 아래 「--- 단계 지시 ---」 에 그대로 넣었다(파일을 다시 읽지 않는다). 이 노드 하나만 하고 다음 노드로 넘어가지 않는다.`
+      : `단계 지시: ${s.skill} — 이 파일을 읽고 그대로 한다. 이 노드 하나만 하고 다음 노드로 넘어가지 않는다.`,
     `작업 폴더: ${r.cwd}`,
     `작업 문서: ${join(dir, 'work')} — 앞 노드들이 남긴 것을 여기서 읽고, 다음 노드에 넘길 것을 여기에 남긴다.`,
     ...(r.input ? [`런 입력: ${r.input}`] : []),
     ...(r.unattended ? [NO_ASK] : []),
     ...extra,
     `결과 파일: ${res} — 끝나면 {"결과": "통과" | "건너뜀" | "실패" | "막힘", "한줄": "<사람이 한눈에 볼 한 줄 — 40자 안, 코드 · 키 · 경로 · 해시 없이 무엇을 했는지>", "요약": "<한국어 3줄 이내>"} 를 ${res}.tmp 에 쓰고 mv 로 옮긴다. 이 노드에서 할 일이 없었으면(조건이 안 맞아 넘어감) "건너뜀". 결과 파일을 쓰는 것이 마지막 동작이다.${r.unattended ? '' : ` ${ASK}`}`,
+    ...(body.trim() ? [`--- 단계 지시 ---\n${body}`] : []),
   ].join('\n');
 }
 export function parseResult(t: string): Outcome | string {
@@ -778,7 +783,7 @@ async function watch(r: Run, s: Step) {
   }
   n.idle = (n.idle ?? 0) + 1;
   // 백그라운드 셸이 돌면(Codex 리뷰 기다리기 같은) 셸이 끝날 때 Claude 가 스스로 이어 가니 300틱(10분 넘게)까지 그냥 기다린다 — 띄워 둔 서버처럼 안 끝나는 셸이면 그 뒤에
-  if (n.idle < (n.nudged ? 15 : 8) || (n.idle < 300 && await bgShells(pane).catch(() => false))) return;
+  if (n.idle < (n.nudged ? 15 : 8) || (n.idle < 300 && await runsBehind(pane).catch(() => false))) return;
   if (!n.nudged) {
     n.nudged = true; n.idle = 0;
     await promptAgent(pane, `결과 파일(${res})을 아직 쓰지 않았다. 다 했으면 결과 파일을 쓰고, 막혔으면 "막힘" 으로 적는다. ${r.unattended ? NO_ASK : ASK}`).catch(() => undefined);

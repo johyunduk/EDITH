@@ -8,7 +8,7 @@ import { guardCard, isFree, mainPush, warnAsk, wide, type Guard, type Menu } fro
 import { WARN } from './herdrUi.tsx';
 import { toast } from './copy.ts';
 import { Attach, upload } from './Attach.tsx';
-import { useScreen } from './Chat.tsx';
+import { SENT_EVENT, useScreen } from './Chat.tsx';
 import { Ansi } from './ansi.tsx';
 
 // 중지 — 셸은 Ctrl+C(php artisan serve·npm run dev 같은 돌고 있는 명령 끝내기), 에이전트는 Esc(하던 일 멈추기).
@@ -137,7 +137,10 @@ export function PromptBox({ p, label }: { p: HPane; label?: string }) {
     // 답을 기다리는 화면에 글을 프롬프트로 보내면 herdr 가 거절한다 — 보내지 않고 바로 알린다
     if (menu && typed === null) { setErr('답을 기다리는 중 — 위 선택지를 먼저 고른다(취소는 Esc)'); return; }
     if (menu && typed !== null) void choose(typed, text);
-    else void run(async () => { await post(`/api/herdr/panes/${p.id}/prompt`, { text }); setText(''); });
+    else void run(async () => {
+      if (agent) dispatchEvent(new CustomEvent(SENT_EVENT, { detail: p.id }));   // 대화 칸이 위로 올라가 있으면 답을 떠 있는 카드로(Chat.tsx)
+      await post(`/api/herdr/panes/${p.id}/prompt`, { text }); setText('');
+    });
   };
   // 첨부 경로를 커서 자리에 넣는다(빈칸 든 경로는 따옴표). 붙여넣은 파일(스크린샷 등)은 올린 뒤 같은 자리에.
   const insertPaths = (paths: string[]) => {

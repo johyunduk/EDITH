@@ -7,6 +7,7 @@ import { userInfo } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { REPO } from './config.ts';
+import { allowedEnv } from './env.ts';
 
 const USAGE = `사용: edith [serve] [--port N] [--no-open]   herdr 확인·시작 → 화면 서버(127.0.0.1, 기본 4320) → 브라우저
       edith --no-herdr                         herdr 를 확인·시작하지 않고 화면만 — 다른 기기의 EDITH 를 열 때(이 기기 herdr 없이)
@@ -36,7 +37,7 @@ const herdrUp = () => /^status:\s*running/m.test(spawnSync('herdr', ['status', '
 async function ensureHerdr() {
   if (herdrUp()) return;
   console.log('herdr 서버가 꺼져 있어 띄운다(화면 없이 — 터미널에서는 herdr 로 붙는다)');
-  spawn('herdr', ['server'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  spawn('herdr', ['server'], { detached: true, stdio: 'ignore', windowsHide: true, env: allowedEnv() }).unref();   // 모든 pane 이 이 환경을 물려받는다
   for (let i = 0; i < 50; i++) { await new Promise(r => setTimeout(r, 200)); if (herdrUp()) return; }
   fail('herdr 서버가 10초 안에 뜨지 않았다 — 터미널에서 herdr 를 직접 띄워 본다');
 }

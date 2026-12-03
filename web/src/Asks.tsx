@@ -26,13 +26,14 @@ export function useAsksOpen(id: string): [boolean, () => void] {
 }
 
 // 대화 칸 위 띠. 「그 자리로」 는 그 말풍선으로 스크롤한다(불러온 대화 안에 있을 때).
-export function AskBand({ items, jump, close }: { items: AskItem[]; jump: (at: number) => void; close: () => void }) {
+export function AskBand({ items, topic, jump, close }: { items: AskItem[]; topic?: string; jump: (at: number) => void; close: () => void }) {
   const [main, more] = lastAsks(items).asks;
   return (
-    <div className="sticky top-0 z-10 -mt-1 flex items-start gap-2.5 rounded-xl border border-primary/25 bg-accent/95 px-3 py-2.5 shadow-md backdrop-blur">
+    <div data-band className="sticky top-0 z-10 -mt-1 flex items-start gap-2.5 rounded-xl border border-primary/25 bg-accent/95 px-3 py-2.5 shadow-md backdrop-blur">
       <Icon className="mt-0.5 size-4 shrink-0 text-accent-foreground">{PIN}</Icon>
       {main ? (
         <div className="min-w-0 flex-1 space-y-0.5">
+          {topic && <Topic text={topic} />}
           <div className="flex items-center gap-2 text-[0.6875rem] font-semibold text-accent-foreground">{who(main)}<span className="font-normal text-muted-foreground">{hm(main.t)}</span></div>
           <p className="line-clamp-3 text-[0.84375rem] leading-relaxed break-words whitespace-pre-wrap">{main.text}</p>
           {more && <p className="truncate text-xs text-muted-foreground">↳ {hm(more.t)} · {more.text}</p>}
@@ -49,6 +50,9 @@ export function AskBand({ items, jump, close }: { items: AskItem[]; jump: (at: n
     </div>
   );
 }
+
+// 대화 주제 한 줄 — 승인 대기 점과 같은 밝은 주황 굵은 글씨
+const Topic = ({ text }: { text: string }) => <p className="truncate text-[0.8125rem] font-bold text-amber-600 dark:text-amber-400" title="대화 주제">{text}</p>;
 
 // 마우스를 올리고 잠깐 머물면 카드 — 목록을 훑어 내려갈 때마다 깜빡이지 않게. 사이드바가 overflow-hidden 이라 fixed 로 띄운다(Legend 와 같게).
 // 카드는 마우스를 받지 않는다 — 줄을 누르면 그대로 그 pane 으로 간다.
@@ -84,6 +88,7 @@ function AskBody({ p }: { p: HPane }) {
           </span>
         )}
       </div>
+      {p.topic && <Topic text={p.topic} />}
       {isPending ? <p className="text-xs text-muted-foreground">불러오는 중…</p>
         : isError ? <p className="text-xs text-destructive">대화 기록을 못 읽음</p>
         : !main ? <p className="text-xs text-muted-foreground">최근 대화에 내가 친 말이 없다</p>
@@ -104,8 +109,9 @@ function AskBody({ p }: { p: HPane }) {
   );
 }
 
-// 상태 목록 한 줄 밑 — 시킨 말만 짧게
+// 상태 목록 한 줄 밑 — 대화 주제(없으면 시킨 말)만 짧게
 export function AskLine({ p, className = '' }: { p: HPane; className?: string }) {
   const a = useAsks(p).data?.asks[0];
+  if (p.topic) return <span className={`block truncate text-[0.6875rem] font-bold text-amber-600 dark:text-amber-400 ${className}`}>↳ {p.topic}</span>;
   return a ? <span className={`block truncate text-[0.6875rem] text-muted-foreground ${className}`}>↳ {a.text}</span> : null;
 }

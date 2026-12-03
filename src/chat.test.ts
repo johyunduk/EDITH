@@ -4,7 +4,7 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkAlive, claudeLine, compactsIn, follow, isProgram, newerSame, older, rolloutsIn, taskLine, windows } from './chat.ts';
-import { agentSince, hasShells, isLimitScreen, liveWindow, noteAgents } from './herdr.ts';
+import { agentSince, hasBackground, isLimitScreen, liveWindow, noteAgents } from './herdr.ts';
 
 test('이전 대화 — 4MB 보다 긴 줄을 사이에 두고도 순서·바이트 위치를 지켜 거꾸로 모은다', () => {
   const dir = mkdtempSync(join(tmpdir(), 'edith-chat-'));
@@ -162,11 +162,14 @@ test('사용량 한도 화면 — Claude 가 남기는 한도 글만', () => {
 
 test('백그라운드 셸 — 입력칸 아래 모드 줄의 「N shell」 만', () => {
   const box = ['⏺ Codex 리뷰를 기다린다', '────', '❯ ', '────', '  ✦ Opus 5.5 [xhigh]  ·  CONTEXT 11%'];
-  assert.ok(hasShells([...box, '  ⏵⏵ auto mode on · 1 shell · ⧉ 7 · ← for agents']));
-  assert.ok(hasShells([...box, '  2 shells · ? for shortcuts']));
-  assert.ok(!hasShells([...box, '  ⏵⏵ auto mode on · ⧉ 7']));
-  assert.ok(!hasShells(['⏺ 1 shell 로 돌렸다', ...box]));   // 입력칸 위 글은 안 본다
-  assert.ok(!hasShells(['  ⏵⏵ auto mode on · 1 shell']));   // 입력칸이 안 보이면(메뉴 중) 모른다
+  assert.ok(hasBackground([...box, '  ⏵⏵ auto mode on · 1 shell · ⧉ 7 · ← for agents']));
+  assert.ok(hasBackground([...box, '  2 shells · ? for shortcuts']));
+  assert.ok(!hasBackground([...box, '  ⏵⏵ auto mode on · ⧉ 7']));
+  assert.ok(!hasBackground(['⏺ 1 shell 로 돌렸다', ...box]));   // 입력칸 위 글은 안 본다
+  assert.ok(!hasBackground(['  ⏵⏵ auto mode on · 1 shell']));   // 입력칸이 안 보이면(메뉴 중) 모른다
+  assert.ok(hasBackground([...box, '  ⏵⏵ auto mode on · 1 shell, 1 monitor · ⧉ 2 · ↓ to m…']));
+  assert.ok(hasBackground([...box, '  ⏵⏵ auto mode on · 2 monitors · ↓ to manage']));
+  assert.ok(hasBackground([...box, '  ⏵⏵ auto mode on', '  ◯ general-purpose  리뷰 · 3m']));   // 뒤에서 도는 에이전트 줄
 });
 
 test('pane 프로그램 — Windows 의 전체 경로·.exe·대소문자도 claude 로 본다', () => {

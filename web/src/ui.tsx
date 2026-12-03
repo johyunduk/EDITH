@@ -1,5 +1,5 @@
 // 여러 화면이 같이 쓰는 작은 조각 — 아이콘 틀, 빈 안내, 꺾쇠 패널 · 격자 바탕, 마크다운, 상태 알약.
-import { useRef, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
@@ -32,14 +32,18 @@ export function Bracketed({ children, as = 'section', label: aria, className = '
 }
 export const COPY = <><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></>;   // lucide copy
 
-// 코드 블록 오른쪽 위 복사 단추 — 끝 줄바꿈은 뺀다(터미널에 붙이자마자 실행되지 않게)
+// 코드 블록 오른쪽 위 복사 단추 — 끝 줄바꿈은 뺀다(터미널에 붙이자마자 실행되지 않게). 누르면 1.5초 동안 체크와 「복사됨」.
+const CHECK = <path d="M20 6 9 17l-5-5" />;   // lucide check
 function Pre({ node: _, ...props }: ComponentProps<'pre'> & { node?: unknown }) {
-  const ref = useRef<HTMLPreElement>(null);
+  const ref = useRef<HTMLPreElement>(null), [done, setDone] = useState(false);
+  const copy = () => void copyText(ref.current?.textContent?.replace(/\n+$/, '') ?? '').then(() => { setDone(true); setTimeout(() => setDone(false), 1500); });
   return (
     <div className="relative">
       <pre ref={ref} {...props} />
-      <button type="button" onClick={() => void copyText(ref.current?.textContent?.replace(/\n+$/, '') ?? '')} title="복사"
-        className="absolute top-1.5 right-1.5 rounded p-1 text-code-foreground/60 hover:bg-white/10 hover:text-code-foreground"><Icon className="size-3.5">{COPY}</Icon></button>
+      <button type="button" onClick={copy} title={done ? '복사됨' : '복사'}
+        className={`absolute top-1.5 right-1.5 flex items-center gap-1 rounded p-1 text-xs hover:bg-white/10 ${done ? 'text-emerald-400' : 'text-code-foreground/60 hover:text-code-foreground'}`}>
+        <Icon className="size-3.5">{done ? CHECK : COPY}</Icon>{done && '복사됨'}
+      </button>
     </div>
   );
 }

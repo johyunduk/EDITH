@@ -6,6 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { allowedEnv } from './env.ts';
 
 const win = process.platform === 'win32';
 const git = (cwd: string, args: string[]) => spawnSync('git', args, { cwd, encoding: 'utf8' });
@@ -67,7 +68,7 @@ export const claudeResolve: Resolver = (cwd, files, patch) => {
   ].join('\n');
   // ponytail: Windows 에서 npm 으로 깐 claude(.cmd)는 셸 없이 못 띄운다 — 네이티브 설치(claude.exe)만 된다(summary.ts 와 같다)
   const r = spawnSync('claude', ['-p', prompt, '--tools', 'Read,Edit,Write,Glob,Grep', '--permission-mode', 'acceptEdits', '--strict-mcp-config',
-    '--no-session-persistence', '--output-format', 'json', '--settings', '{"disableAllHooks":true}'], { cwd, encoding: 'utf8', timeout: 15 * 60_000 });
+    '--no-session-persistence', '--output-format', 'json', '--settings', '{"disableAllHooks":true}'], { cwd, encoding: 'utf8', timeout: 15 * 60_000, env: allowedEnv() });
   if (r.error || r.status !== 0) return { ok: false, note: `Claude 를 띄우지 못했다(${r.error?.message ?? `끝 코드 ${r.status}`})` };
   try {
     const out = JSON.parse(r.stdout) as { result?: string; is_error?: boolean };

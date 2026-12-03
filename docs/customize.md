@@ -49,22 +49,26 @@ git merge upstream/main     # 템플릿으로 만든 레포는 처음 한 번 --
 | `src/deploy.ts` · `web/src/Deploy.tsx` | 「배포」 화면(옛 「결과」 를 품음) — 배포 목록(`deploy.json` — 레포 · 브랜치 · 안건 · 배포일 · 연기 · 보관 · 환경별 할 일 · 기록, 화면 쓰기는 판 `rev` 이 같을 때만, 모든 쓰기는 잠금 `deploy.json.lock`), 코드 상태(`reachOf` 를 브랜치 이름으로 — 워크트리 없이, 안 들어간 환경은 `merge-tree` 충돌 수), 보관한 것은 수만 싣고 목록은 「COMPLETE」 창이 열 때 `deployDone`(`/api/deploy/done?q=&before=` — 날짜로 넘겨 같은 날은 안 자름), 런 잇기(`deployBoard` — 런의 `edith-repos.json` 을 본 레포 · 브랜치로, `via` 면 이슈 줄, 목록에 없으면 `extra`), 안건 단위 다음 환경에 올리기(`promoteMany` — 레포를 모두 먼저 보고 하나라도 안 되면 무, 작업 트리 없이 머지 커밋 → 강제 아닌 push, 처음 · 마지막 환경은 안 함), CLI `edith deploy import · add · set · note · task · range · block · check · done · drop · show`(스킬 · 엔진이 쓴다), 직접 한 일 적기(`addTask` — `hand` 줄은 다시 뽑아도 남김), 배포 조치 뽑기(`prepItems` — 공방 훅 `on: "prep"` 을 기다리지 않고, 상태는 `prep`) |
 | `src/cleanup.ts` | 배포 화면 「정리」 — 미리보기(`cleanPlan` — 원본 · 이슈 · `merge/<끝>` · `merge-<환경>/<끝>` 마다 워크트리 · herdr 워크스페이스 · 로컬 브랜치, 코드가 들어갔나는 `contentIn`(합친 트리 = 대상 트리), 커밋 안 한 변경 · stash · 일하는 워크스페이스, 공방 훅 `on: "cleanup"` check)와 정리(`cleanRun` — 훅 run → 워크스페이스 닫기 → 워크트리 제거 → `branch -D` → 보관). 원격 · 본 체크아웃 · 런 기록은 남김 |
 | `src/engineSettings.ts` · `web/src/EngineSettings.tsx` | 설정 › 「엔진 설정」 — 공방 맨 위 폴더 `actions.json` 의 `on: "settings"` 명령마다 표 하나(`settingsPages` — id `<폴더>.<차례>`). 읽기 · 저장은 그 명령을 그 폴더에서(`runHook` — 저장 값은 표준 입력으로만), 엔진이 낸 표는 `parseTable` 이 모양을 맞추고 비밀 칸 값은 참거짓으로만 둔다. 주소 `#/settings/engine/<id>` |
-| `src/analysis.ts` · `src/timeline.ts` · `src/refs.ts` · `src/requests.ts` | 런 분석(노드마다 시간 · 사람 대기 · 토큰 · 노드 안쪽 도구 시간 · 대화 수 · 읽은 파일 — `events.jsonl` 과 Claude 세션 기록, 헛도는 검사(시도마다 코드 지문 `fp` — `runner.ts` `codeFp`), 레포 판단(엔진 기록 `repo-pick` 줄 ↔ `edith-repos.json` · 커밋 수), 흐름(벽시계 일 · 사람 · 빈 시간) · 갈래 병목, 엔진 기록 `edith-records.jsonl` — Codex `usage` 줄, 다시 돈 시간, 같은 엔진 런 비교) · 공방 「적용」 전 검사(스킬이 「없으면」 멈춘다고 적은 작업 문서 파일을 앞 노드가 만드는지 — `previewSteps` 의 `warnings`) · 런 타임라인(`events.jsonl` 을 노드 시도로 묶고 시도마다 결과를 붙여 일어난 차례대로 — 런 화면 기본 보기) · 받은 요청(`requests/<id>.json` → 사람이 열기 · 거절, 답 `<id>.answer.json`, `edith request <id>`) |
+| `src/analysis.ts` · `src/timeline.ts` · `src/refs.ts` · `src/requests.ts` | 런 분석(노드마다 시간 · 사람 대기 · 토큰 · 노드 안쪽 도구 시간 · 대화 수 · 읽은 파일 — `events.jsonl` 과 Claude 세션 기록, 헛도는 검사(시도마다 코드 지문 `fp` — `runner.ts` `codeFp`), 레포 판단(엔진 기록 `repo-pick` 줄 ↔ `edith-repos.json` · 커밋 수), 흐름(벽시계 일 · 사람 · 빈 시간) · 갈래 병목, 엔진 기록 `edith-records.jsonl` — Codex `usage` 줄, 다시 돈 시간, 같은 엔진 런 비교) · 공방 「적용」 전 검사(스킬이 「없으면」 멈춘다고 적은 작업 문서 파일을 앞 노드가 만드는지 — `previewSteps` 의 `warnings`) · 런 타임라인(`events.jsonl` 을 노드 시도로 묶고 시도마다 결과를 붙여 일어난 차례대로 — 런 화면의 걸린 시간 · 몇 분째 · 그림) · 받은 요청(`requests/<id>.json` → 사람이 열기 · 거절, 답 `<id>.answer.json`, `edith request <id>`) |
 | `src/today.ts` · `web/src/Today.tsx` | 「오늘」 화면 — 마지막으로 일한 평일부터 어제까지 한 일(`~/.claude/history.jsonl` 의 내 말 — 런이 보낸 글 · `paste-cache` 의 붙여넣기까지 보고 거른다, 그 폴더 레포의 내 커밋, 그 기간 움직인 런), 작업마다 한 줄 · 하다 만 일(`claude -p` 하루 한 번 → `today/<날짜>.json`, `src/summary.ts` 의 `claudeJson`), 체크 · 직접 추가 · 이어 받기(`today/<날짜>.todo.json` — 없으면 앞 날 것에서 `carry`), 할 일 중 대기 · 요청 · 배포는 화면이 승인 대기 · 받은 요청 · 배포 할 일 API 를 그대로 읽는다 |
 | `src/outputActs.ts` · `web/src/OutputAct.tsx` · `web/src/outputAct.ts` | 산출물 단추 — 런 엔진의 공방 폴더(사본 아님) `actions.json` 의 `on: "output"` 중 `match` 가 산출물 경로에 맞는 것(`outputHook`)을 산출물 보기 창 머리줄 단추로. 누르면 같은 창 안 띠(`formOf` — 명령이 낸 `Form`: 고르기 칩 · 빠른 고르기 · 묶음별 줄 · 어림), 「시작」 은 뒤에서 도는 일(`startJob` — 산출물마다 하나, 진행은 출력의 `{"progress"}` 줄, 멈추기는 묶음째 `stopJob`), 끝나면 산출물 글을 다시 읽는다. 기록 `~/.local/share/edith/output-acts/<런>-<차례>.log` |
 | `src/settings.ts` | 설정 화면의 플러그인 켜짐(`claude plugin configure <플러그인>@edith`) — 켜고 끌 플러그인은 `PLUGINS` |
 | `src/machines.ts` | 다른 기기의 EDITH — `machines.json`, SSH 터널, 그 기기의 열쇠 붙은 주소 |
 | `src/config.ts` · `src/sh.ts` | 경로(설정·데이터 폴더), 프로세스 실행 도우미 |
+| `src/env.ts` | 자식 프로세스 환경 허용 목록(`allowedEnv`) — herdr 서버 · `claude -p` · 받기 충돌 고치기 claude 에 EDITH 환경을 통째로 넘기지 않는다(셸에 내보낸 열쇠를 pane 의 Claude 가 못 보게). 공방 명령 노드 · 런 단추는 그대로 다 물려준다 |
+| `src/topic.ts` | 대화 주제 — 에이전트 pane 마다 Haiku 로 뽑은 한 줄(`~/.local/share/edith/topics.json`). 상태가 바뀐 pane 에 새로 시킨 말이 있을 때만 다시 뽑고(서버 `withTopics`), pane 목록의 `topic` 으로 시킨 말 띠 · 카드 · 상태 목록 · 알림에 보인다 |
+| `src/memo.ts` · `web/src/Memo.tsx` | 빠른 메모 — 머리줄 EDITH 를 누르면 뜨는 창, `~/.local/share/edith/memos.json`(`/api/memos`) |
 | `web/src/App.tsx` | 머리줄 · 화면 고르기 · 승인 대기 알림 · 새 코드 알림(다시 켜기) |
 | `web/src/tabs.ts` · `web/src/Tabs.tsx` | 머리줄 탭 줄 — 주소 읽기(`route` — #/today, #/herdr, #/skills, #/workshop, #/runs, #/deploy · 옛 #/results), 탭 규칙(같은 화면 열쇠 `tabKey` · 그냥 이동 `navigate` · 새 탭 `open` · 닫기 · 끌어 옮기기 · 되살리기 — 탭은 이 브라우저 `edith.tabs`), 탭 줄 · 「+」 창(메뉴 `TILES` · 최근 닫은 탭), ⌘클릭 · 가운데 클릭을 새 탭으로, ⌥T · ⌥W · ⌥1~9 |
 | `web/src/Herdr.tsx` | herdr 화면 틀 — 왼쪽 사이드바, 오른쪽 고른 pane |
 | `web/src/Side.tsx` | 사이드바 — 새 워크스페이스, 워크스페이스·탭·pane 트리(끌어 놓기), 상태 표시, 다른 기기 |
 | `web/src/PaneView.tsx` | pane 화면 — 머리(브랜치·사용량·원격·변경·칸 버튼), 본문 고르기, 탭 전체 칸 배치 |
-| `web/src/Chat.tsx` · `ShellLog.tsx` · `Term.tsx` | 본문 — 에이전트 대화, 셸 기록, 터미널(xterm.js)·빠른 키 |
+| `web/src/Chat.tsx` · `ShellLog.tsx` · `Term.tsx` | 본문 — 에이전트 대화, 셸 기록, 터미널(xterm.js)·빠른 키. 대화는 위로 올려 읽던 중에 보내면 읽던 자리를 두고 답을 떠 있는 카드로(끌어 옮기기 · 크기), 그 문답은 맨 아래에서 한 줄 띠로 접고, 보낸 순간 보던 범위를 왼쪽 막대 · 핀으로 남긴다(규칙은 `web/src/talk.ts`) |
+| `web/src/Answer.tsx` · `web/src/talk.ts` | 에이전트 답의 답 태그(`> [!결론]` · `[!할 일]` · `[!주의]` · `[!확인 못 함]` · `[!커밋]`)를 색 상자로 — 아래 「답 태그」 |
 | `web/src/Prompt.tsx` | 입력칸 — 보내기, 질문 선택지, 자동 완성, 첨부, 쓰다 만 글 |
 | `web/src/herdrUi.tsx` | herdr 화면이 같이 쓰는 조각 — 상태 글·점, 에이전트 아이콘, pane 이름, 끌어 놓기, 우클릭 메뉴 |
 | `web/src/Diff.tsx` · `Tasks.tsx` · `Alerts.tsx` · `Skills.tsx` · `Settings.tsx` | 변경 보기, 백그라운드 작업, 알림함, 스킬 화면, 설정 화면 |
-| `web/src/Workshop.tsx` · `Runs.tsx` · `AgentPane.tsx` | 공방 화면(체인 · 엔진 목록 — 트리, 서버 목록의 `uses` 로 짠다, 캔버스 React Flow `@xyflow/react`, 노드 · 화살표 칸, 엔진의 「흐름 지도」 `EngineMap.tsx` — 칸 · 줄은 서버 `src/engineMap.ts`(map.json · 기본 지도 · 「전체 보기」 파일 읽기는 공방 폴더 안만)), 런 화면(런 목록 · 새 런, 기본 보기 「결과물」 판 `Board` — 큰 단계 줄마다 그 단계가 만든 산출물(`node` → 단계는 `runFlow.ts stageOf`), `board: true` 는 미리 보기 카드로, 타임라인 카드 덱 `RunTimeline.tsx` — 체인마다 지금 · 끝 · 남음 나누기는 `runFlow.ts` 의 `chainView`, 「캔버스」 = 런 흐름 `RunFlow.tsx` — 큰 단계 상자 · 갈래 줄 묶기는 `runFlow.ts`, 「분석」 의 먼저 볼 것 · 단계별 묶기는 `runStats.ts`), 공방 「펼쳐 보기」 의 역 지도(`StageMap.tsx` — 역 · 칸 · 줄은 `stageMap.ts`), 런의 펼친 캔버스(`StepFlow.tsx` — 자리는 `stepFlow.ts`, 런 기록의 `boxes` 로 상자를 짠다), 둘이 같이 쓰는 오른쪽 Claude 칸 |
+| `web/src/Workshop.tsx` · `Runs.tsx` · `AgentPane.tsx` | 공방 화면(체인 · 엔진 목록 — 트리, 서버 목록의 `uses` 로 짠다, 캔버스 React Flow `@xyflow/react`, 노드 · 화살표 칸, 엔진의 「흐름 지도」 `EngineMap.tsx` — 칸 · 줄은 서버 `src/engineMap.ts`(map.json · 기본 지도 · 「전체 보기」 파일 읽기는 공방 폴더 안만)), 런 화면(런 목록 · 새 런, 런 상세 `RunDetail` — 머리줄 「단계별 · 그림」, 붙박이 지금 줄 `NowBar`, 왼쪽 레일 `Rail`(큰 단계 묶기는 `runFlow.ts` 의 `phases`, 처음 단계 `homePhase`)에서 고른 칸 — 단계 하나 `PhasePage`(걸린 시간 `phaseTime`) · 할 일 `Todo` · 확인할 것 `Checks`(`firstChecks`) · 산출물 · 레포 · 입력 `Outs`(줄로 볼 산출물 `mainOutputs`) · 분석 `Analysis`(먼저 볼 것 · 단계별 묶기는 `runStats.ts`), 「그림」 = 런 흐름 `RunFlow.tsx` — 큰 단계 상자 · 갈래 줄 묶기는 `runFlow.ts`, 오른쪽 런 pane 폭은 왼쪽 가장자리를 끌어), 공방 「펼쳐 보기」 의 역 지도(`StageMap.tsx` — 역 · 칸 · 줄은 `stageMap.ts`), 런의 펼친 캔버스(`StepFlow.tsx` — 자리는 `stepFlow.ts`, 런 기록의 `boxes` 로 상자를 짠다), 둘이 같이 쓰는 오른쪽 Claude 칸 |
 | `web/src/api.ts` · `ui.tsx` · `Menu.tsx` · `copy.ts` | 서버 호출(`get`·`post`)·응답 타입, 작은 공용 조각, 우클릭 메뉴, 복사·알림 한 줄 |
 | `web/src/index.css` | 색·글꼴(밝은·어두운 화면 변수) |
 | `web/public/favicon.svg` | 브라우저 탭 아이콘 — `web/index.html`에서 연결, 빌드하면 `web/dist/favicon.svg`로 복사 |
@@ -145,6 +149,19 @@ if (req.method === 'POST' && path === '/api/note') {
 - **시작** — `EDITH_OUTPUT_MODE=run` 으로 부르고 **표준 입력**에 `{"ids": [고른 id], "values": {key: 글}}`(보이는 칸만)을 줍니다. 1시간까지 뒤에서 돌고, 같은 산출물에서는 하나만 돕니다. 표준 출력 줄 중 `{"progress": "5번 · 2/3단계", "ratio"?: 0~1}` 은 진행 줄이 되고, 다른 줄의 마지막은 실패 때 까닭으로 보입니다. 「■ 멈추기」 는 명령과 그 아래 프로세스까지 끕니다. 끝나면 화면이 산출물 글을 다시 읽습니다 — 결과를 그 문서에 다시 그리면 바로 보입니다.
 - 두 모드 모두 그 엔진의 공방 폴더에서 돌고 `EDITH_OUTPUT_FILE`(그 산출물 파일 — 서버가 런 폴더 안인지 다시 확인한 것) · `EDITH_RUN` · `EDITH_WORK` · `EDITH_ENGINE` · `EDITH_WORKSHOP` 을 받습니다. 산출물 HTML 은 계속 스크립트 없는 틀에서 보입니다 — 단추는 EDITH 머리줄에만 있습니다.
 - EDITH 를 다시 켜면 돌던 일을 잊습니다(출력이 끊겨 명령도 보통 같이 멈춘다).
+
+### 답 태그 — 답을 색 상자로
+
+에이전트 답에 아래 꼴의 인용문이 있으면 대화 칸이 색 상자로 그립니다(터미널 · GitHub 에서는 그냥 인용문). Claude 에게 쓰게 하려면 `~/.claude/CLAUDE.md` 같은 규칙에 꼴을 적어 둡니다.
+
+```
+> [!결론]
+> 물은 것을 이해한 대로 한 문장, 다음 줄에 답.
+```
+
+- 태그는 `결론`(무채색 카드) · `할 일`(보라) · `주의`(노랑) · `확인 못 함`(상자 없이 흐린 글씨) · `커밋`(주황 — ``레포: `폴더` (원격)`` · `커밋:` · `머지:` · `푸시:` 줄을 단계로 그린다. 이름 없는 줄은 앞 단계의 다음 줄).
+- 태그 줄 다음에 `> ` 로 이어지는 줄이 내용입니다. 코드 블록 안의 태그 모양 줄과 모르는 태그(`[!NOTE]` 등)는 그냥 글로 둡니다.
+- 태그 · 색을 바꾸려면 `web/src/talk.ts` 의 `TAGS` 와 `web/src/Answer.tsx` 의 `Box`.
 
 ### 알림 바꾸기
 

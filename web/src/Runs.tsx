@@ -1,4 +1,4 @@
-// 런 #번호 — 공방의 런(또는 시험으로 엔진 · 체인)을 한 번 돌린 것. 왼쪽 맨 위 「새 런」 단추(누르면 가운데에 새 런 칸)와 런 목록, 가운데 결과물 판(Board — 「요약 · 타임라인 · 캔버스 · 분석」 으로 바꿔 본다), 오른쪽 런 pane(Claude).
+// 런 #번호 — 공방의 런(또는 시험으로 엔진 · 체인)을 한 번 돌린 것. 왼쪽 맨 위 「새 런」 단추(누르면 가운데에 새 런 칸)와 런 목록, 가운데 런 상세(RunDetail — 머리줄 · 지금 줄 · 왼쪽 레일에서 고른 칸, 「그림」 은 캔버스), 오른쪽 런 pane(Claude).
 // 주소는 #/runs/<번호>. 돌리는 것은 서버의 실행기(src/runner.ts)이고, 화면은 run.json 을 읽어 보여 주며 멈춤 · 이어서 · 건너뛰기만 보낸다.
 // 런 이름은 「티켓 [안건] 짧은 제목」(받은 요청 · 배포 목록 · 엔진 요약에서)을 크게, 「#번호 엔진 이름」 은 그 위에 작게.
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -14,8 +14,7 @@ import { copyText, toast } from './copy.ts';
 import { Attach, upload } from './Attach.tsx';
 import { NODE, type NodeState } from './StepFlow.tsx';
 import { RunFlow } from './RunFlow.tsx';
-import { RunTimeline, type Entry } from './RunTimeline.tsx';
-import { claudeChip, columns, dropShared, dur, foldOf, isTest, notionUrl, pastDays, phases, runNo, stageOf, statusOf, type ClaudeUsed, type Col, type Phase, type Status } from './runFlow.ts';
+import { claudeChip, dropShared, dur, firstChecks, homePhase, isTest, mainOutputs, notionUrl, pastDays, phaseTime, phases, runNo, short, statusOf, type ClaudeUsed, type Phase, type Status } from './runFlow.ts';
 import { byPhase, highlights, inTok, type StatNode, type Stats } from './runStats.ts';
 import type { FlowStep } from './stepFlow.ts';
 import { groupOutputs, groupSize, type OutputGroup } from './outputGroups.ts';
@@ -30,7 +29,7 @@ type Run = {
   steps: Step[]; nodes: Record<string, { state: NodeState; attempt: number; fails: number; summary?: string; line?: string; reason?: string; wake?: number }>;
   detail: Record<string, { prompt?: string; output?: string; claude?: ClaudeUsed }>;
   rewinds?: { at: number; to: string; name: string; by: string; reason: string }[];
-  timeline?: Entry[];   // 옛 서버는 없다
+  timeline?: Entry[];   // 노드 시도 · 되돌림 줄(서버 src/timeline.ts) — 옛 서버는 없다
   panes?: Record<string, { pane?: string }>;   // 갈래의 pane(본 줄은 pane)
   actions: { label: string; command: string; ask?: string; hint?: string; danger?: boolean; when?: 'done'; copy?: boolean }[];
   acted: { label: string; at: number; text?: string; code: number | null; note?: string; output: string }[];
@@ -42,6 +41,8 @@ type Summary = {
   next: { label: string; note?: string; action?: string; done?: boolean }[];
   check: { title: string; note?: string; items: string[] }[];
 };
+// 타임라인 줄 중 런 화면이 쓰는 것 — tone now 는 도는 시도, work · human 은 일한 · 답 기다린 시간(밀리초)
+type Entry = { kind: 'node' | 'pass' | 'skip' | 'rewind' | 'phase'; t: number; keys: string[]; tone?: 'now' | 'done' | 'warn' | 'fail'; attempt?: number; work?: number; human?: number };
 type Workdir = { kind: 'ask' } | { kind: 'fixed'; dir: string } | { kind: 'worktree'; repo: string; base?: string };
 type Item = { id: number; name: string; engine: string; state: RunState; reason?: string; created: number; total: number; done: number; tag?: string; title?: string; agenda?: string; scheduled?: { at: string } };
 type Req = { id: string; engine: string; input: string; title?: string; tag?: string; from?: string; room?: string; cwd?: string; branch?: string; unattended?: boolean; parent?: { tag?: string; title?: string }; run?: number; files?: string[]; at: number };
@@ -96,7 +97,7 @@ export function RunsPage({ id }: { id?: string }) {
           : n === undefined ? <div className="p-6"><Empty>왼쪽 위 「새 런」에서 공방의 런을 골라 돌린다. 지난 런은 목록에서 본다.</Empty></div>
           : run.error && !run.data ? <div className="p-6"><Empty>런을 읽지 못했다 — {String(run.error)}</Empty></div>
           : !run.data ? <div className="p-6"><Empty>불러오는 중…</Empty></div>
-          : <RunDetail r={run.data} out={out} />}
+          : <RunDetail key={run.data.id} r={run.data} out={out} />}
       </main>
       <RunPane panes={run.data ? [{ track: '', id: run.data.pane }, ...Object.entries(run.data.panes ?? {}).map(([track, v]) => ({ track, id: v.pane }))].filter(x => x.id) as { track: string; id: string }[] : []}
         fold={fold} setFold={setFold} />
@@ -531,17 +532,17 @@ function NewRun({ open, setOpen, req, done }: { open: boolean; setOpen: (v: bool
   );
 }
 
-type View = 'board' | 'summary' | 'timeline' | 'canvas' | 'stats';
-const VIEWS: [View, string][] = [['board', '결과물'], ['summary', '요약'], ['timeline', '타임라인'], ['canvas', '캔버스'], ['stats', '분석']];
+// 런 상세 — 머리줄(「단계별 · 그림」 보기 · 실행기 단추)과 바로 아래 지금 줄(NowBar)은 넓은 화면에서 붙박이, 아래는 왼쪽 레일(Rail)에서 고른 칸.
+// 칸은 단계 하나(PhasePage — 처음은 지금 단계) · 할 일 · 확인할 것 · 산출물 · 레포 · 입력 · 분석. 「그림」 은 레일 없이 런 흐름 캔버스(RunFlow)와 고른 노드 자세히.
+// RunsPage 가 런마다 key 로 새로 만든다 — 런을 바꾸면 고른 칸 · 노드가 처음으로
+type Show = 'phase' | 'todo' | 'check' | 'outs' | 'stats' | 'canvas';
 
 function RunDetail({ r, out }: { r: Run; out?: number }) {
   const qc = useQueryClient();
-  const [sel, setSel] = useState<string | null>(null), [busy, setBusy] = useState(false), [armed, setArmed] = useState(''), [view, setView] = useState<View>('board'), [watch, setWatch] = useState(false);
+  const [sel, setSel] = useState<string | null>(null), [busy, setBusy] = useState(false), [armed, setArmed] = useState(''), [watch, setWatch] = useState(false);
+  const [show, setShow] = useState<Show>('phase'), [phase, setPhase] = useState<string | null>(null);
   useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(''), 3000); return () => clearTimeout(t); }, [armed]);
   useActedToast(r);
-  // 런을 바꾸면 「결과물」 부터 — 런 화면에서 가장 자주 여는 것이 흐름도 · ERD · 가이드 재생이라(2026-11-11 정함). 진행 · 요약은 옆 보기로
-  const hasSummary = !!r.summary;
-  useEffect(() => { setView('board'); }, [r.id]);
   const act = async (what: 'stop' | 'resume' | 'skip' | 'rewind', key?: string) => {
     setBusy(true);
     try { await post(`/api/runs/${r.id}/${what}`, key ? { key } : {}); await qc.invalidateQueries({ queryKey: ['run', r.id] }); await qc.invalidateQueries({ queryKey: ['runs'] }); }
@@ -562,190 +563,428 @@ function RunDetail({ r, out }: { r: Run; out?: number }) {
     setBusy(false);
   };
   const live = r.steps.filter(s => !s.fixOnly), done = live.filter(s => ['done', 'skipped'].includes(r.nodes[s.key].state)).length;
-  const s = r.steps.find(x => x.key === sel), [first, ...more] = r.input.split('\n'), notion = notionUrl(r.input);
-  const detail = (bare = false) => s ? <NodeDetail r={r} s={s} busy={busy} armed={armed} arm={setArmed} act={act} bare={bare} /> : null;
+  const ps = useMemo(() => phases(r.steps).filter(p => p.keys.length), [r.steps]), cut = dropShared(ps.map(p => p.name));
+  // 보는 단계 — 레일에서 고른 것, 없으면 지금 단계(runFlow.ts homePhase)
+  const cur = ps.find(p => p.id === phase) ?? ps.find(p => p.id === homePhase(ps, p => phaseSt(r, p), p => idleOf(r, p)));
+  const s = r.steps.find(x => x.key === sel), notion = notionUrl(r.input);
+  const detail = () => s ? <NodeDetail r={r} s={s} busy={busy} armed={armed} arm={setArmed} act={act} /> : null;
+  // 칸 바꾸기 — 고른 노드 · 한 번 더 누르기는 버린다
+  const go = (v: Show, p = phase) => { setShow(v); setPhase(p); setSel(null); setArmed(''); };
+  const pick = (k: string) => setSel(k === sel ? null : k);
+  // 무인 런이 건너뛴 노드 — 누르면 그 노드가 든 단계를 열고 노드를 고른다
+  const skipped = r.unattended ? r.steps.filter(x => r.nodes[x.key].state === 'skipped' && r.nodes[x.key].reason?.startsWith('무인')) : [];
+  const toNode = (k: string) => { go('phase', ps.find(p => p.groups.some(g => g.keys.includes(k)))?.id ?? null); setSel(k); };
+  const page = show === 'todo' ? <Todo r={r} />
+    : show === 'check' ? <Checks gs={r.summary?.check ?? []} />
+    : show === 'outs' ? <Outs r={r} />
+    : show === 'stats' ? <Analysis id={r.id} sel={sel} pick={pick} detail={detail} />
+    : cur ? <PhasePage r={r} p={cur} cut={cut} sel={sel} pick={pick} busy={busy} armed={armed} arm={setArmed} act={act} detail={detail} />
+    : <Empty>노드가 없는 런이다.</Empty>;
   return (
-    <div className="space-y-3 p-4">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <div className="min-w-0"><div className="text-xs text-muted-foreground tabular-nums">{runNo(r.id)} {r.name}</div>
-          <h1 className="text-lg font-bold">{r.tag && <span className="mr-2 font-mono text-base text-primary">{r.tag}</span>}{r.agenda && <span className="mr-2 text-muted-foreground">[{r.agenda}]</span>}{r.title ?? r.name}</h1></div>
-        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${RUN_TONE[r.state]}`}>{RUN_LABEL[r.state]}</span>
-        {r.unattended && <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground" title="확인 필요를 사람에게 넘기지 않고 다시 돌리거나 건너뛴다">무인</span>}
-        <span className="text-sm text-muted-foreground tabular-nums">{done}/{live.length}</span>
-        <span className="h-1.5 w-28 overflow-hidden rounded-full bg-muted"><span className="block h-full bg-emerald-500" style={{ width: `${live.length ? done / live.length * 100 : 0}%` }} /></span>
-        {!ended(r.state) && <span className="text-xs text-muted-foreground tabular-nums">{dur(Date.now() - r.created)}째</span>}
-        <span className="ml-auto flex flex-wrap gap-1.5">
-          {notion && (
-            <a href={notion} target="_blank" rel="noreferrer" title={`노션에서 열기 — ${notion}`}
-              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#e2d5bf] bg-[#f5eee2] px-2.5 text-xs font-medium text-[#5b4a33] hover:bg-[#ece2d1] dark:border-[#5a4c3b] dark:bg-[#3b3328] dark:text-[#eadfcb] dark:hover:bg-[#463c2f]">
-              <svg viewBox="0 0 24 24" fill="currentColor" className="size-3.5 shrink-0" aria-hidden><path d={NOTION} /></svg>노션
-            </a>
-          )}
-          {editor && <Button asChild size="sm" variant="outline" className="h-7 text-xs"><a href={editor} title="이 런이 고친 저장소를 에디터로 연다(설정 run-editor)">에디터로 열기</a></Button>}
-          <span role="group" aria-label="보기" className="flex rounded-md border bg-card p-0.5">
-            {VIEWS.filter(([v]) => v !== 'summary' || hasSummary).map(([v, label]) => (
-              <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}
-                className={`rounded px-2.5 py-1 text-xs ${view === v ? 'bg-primary font-semibold text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}>{label}</button>
-            ))}
+    <div>
+      <div className="space-y-2.5 bg-background px-4 pt-4 pb-2.5 md:sticky md:top-0 md:z-10">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <div className="min-w-0"><div className="text-xs text-muted-foreground tabular-nums">{runNo(r.id)} {r.name}</div>
+            <h1 className="text-lg font-bold">{r.tag && <span className="mr-2 font-mono text-base text-primary">{r.tag}</span>}{r.agenda && <span className="mr-2 text-muted-foreground">[{r.agenda}]</span>}{r.title ?? r.name}</h1></div>
+          <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${RUN_TONE[r.state]}`}>{RUN_LABEL[r.state]}</span>
+          {r.unattended && <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground" title="확인 필요를 사람에게 넘기지 않고 다시 돌리거나 건너뛴다">무인</span>}
+          <span className="text-sm text-muted-foreground tabular-nums">{done}/{live.length}</span>
+          <span className="h-1.5 w-28 overflow-hidden rounded-full bg-muted"><span className="block h-full bg-emerald-500" style={{ width: `${live.length ? done / live.length * 100 : 0}%` }} /></span>
+          {!ended(r.state) && <span className="text-xs text-muted-foreground tabular-nums">{dur(Date.now() - r.created)}째</span>}
+          <span className="ml-auto flex flex-wrap gap-1.5">
+            {notion && (
+              <a href={notion} target="_blank" rel="noreferrer" title={`노션에서 열기 — ${notion}`}
+                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#e2d5bf] bg-[#f5eee2] px-2.5 text-xs font-medium text-[#5b4a33] hover:bg-[#ece2d1] dark:border-[#5a4c3b] dark:bg-[#3b3328] dark:text-[#eadfcb] dark:hover:bg-[#463c2f]">
+                <svg viewBox="0 0 24 24" fill="currentColor" className="size-3.5 shrink-0" aria-hidden><path d={NOTION} /></svg>노션
+              </a>
+            )}
+            {editor && <Button asChild size="sm" variant="outline" className="h-7 text-xs"><a href={editor} title="이 런이 고친 저장소를 에디터로 연다(설정 run-editor)">에디터로 열기</a></Button>}
+            {/* 보기 — 단계별(레일 · 고른 칸) · 그림(캔버스) */}
+            <span role="group" aria-label="보기" className="flex rounded-md border bg-card p-0.5">
+              {([[false, '단계별'], [true, '그림']] as const).map(([canvas, label]) => (
+                <button key={label} type="button" aria-pressed={(show === 'canvas') === canvas} onClick={() => go(canvas ? 'canvas' : show === 'canvas' ? 'phase' : show)}
+                  className={`rounded px-2.5 py-1 text-xs ${(show === 'canvas') === canvas ? 'bg-primary font-semibold text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}>{label}</button>
+              ))}
+            </span>
+            {r.live && <Button size="sm" variant={watch ? 'default' : 'outline'} className="h-7 text-xs" aria-pressed={watch} onClick={() => setWatch(!watch)}>브라우저 화면</Button>}
+            {spacesOpen && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} onClick={() => void closeSpaces()}
+              title="이 런이 연 herdr 워크스페이스를 닫는다 — 런 기록 · 산출물은 남는다. 런 밖 pane 이 섞였거나 일하는 중이면 남긴다">워크스페이스 닫기</Button>}
+            {r.state === 'running' && <Button size="sm" variant="outline" className="h-7 text-xs text-destructive" disabled={busy} onClick={() => void act('stop')}>멈춤</Button>}
+            {(r.state === 'check' || r.state === 'stopped') && <Button size="sm" className="h-7 text-xs" disabled={busy} onClick={() => void act('resume')}>이어서</Button>}
+            {r.state === 'queued' && <>
+              <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} onClick={() => void act('stop')}>줄에서 빼기</Button>
+              <Button size="sm" className="h-7 text-xs" disabled={busy} onClick={() => void act('resume')} title="동시 런 한도를 넘어 지금 시작한다">지금 시작</Button>
+            </>}
           </span>
-          {r.live && <Button size="sm" variant={watch ? 'default' : 'outline'} className="h-7 text-xs" aria-pressed={watch} onClick={() => setWatch(!watch)}>브라우저 화면</Button>}
-          {spacesOpen && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} onClick={() => void closeSpaces()}
-            title="이 런이 연 herdr 워크스페이스를 닫는다 — 런 기록 · 산출물은 남는다. 런 밖 pane 이 섞였거나 일하는 중이면 남긴다">워크스페이스 닫기</Button>}
-          {r.state === 'running' && <Button size="sm" variant="outline" className="h-7 text-xs text-destructive" disabled={busy} onClick={() => void act('stop')}>멈춤</Button>}
-          {(r.state === 'check' || r.state === 'stopped') && <Button size="sm" className="h-7 text-xs" disabled={busy} onClick={() => void act('resume')}>이어서</Button>}
-          {r.state === 'queued' && <>
-            <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} onClick={() => void act('stop')}>줄에서 빼기</Button>
-            <Button size="sm" className="h-7 text-xs" disabled={busy} onClick={() => void act('resume')} title="동시 런 한도를 넘어 지금 시작한다">지금 시작</Button>
-          </>}
-        </span>
-      </div>
-      {view !== 'board' && <><Phases r={r} />
-      <details className="rounded-lg border bg-card px-3 py-2 text-sm">
-        <summary className="cursor-pointer"><span className="mr-2 text-xs font-semibold text-muted-foreground">{r.input ? '입력' : '정보'}</span>
-          {/^https?:\/\/\S+$/.test(first) ? <a href={first} target="_blank" rel="noreferrer" className="break-all text-primary underline-offset-2 hover:underline">{first.replace(/^https?:\/\//, '')}</a> : first}
-          {more.length > 0 && <span className="text-muted-foreground"> 외 {more.length}줄</span>}</summary>
-        {more.length > 0 && <p className="mt-1.5 whitespace-pre-wrap">{more.join('\n')}</p>}
-        <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <span>공방 <span className="font-mono text-foreground">{r.engine}/</span></span>
-          <span>작업 폴더 <span className="font-mono text-foreground">{r.cwd}</span></span>
-          {r.branch && <span>브랜치 <span className="font-mono text-foreground">{r.branch}</span></span>}
-          <span>시작 {when(r.created)}</span>
-          <span title={r.dir}>런 폴더 <span className="font-mono">{r.dir.replace(/^\/(Users|home)\/[^/]+/, '~')}</span></span>
-        </p>
-      </details></>}
-      {r.state === 'queued' && (
-        <p className="rounded-lg border border-violet-500/40 bg-violet-500/10 px-3 py-2 text-sm text-violet-800 dark:text-violet-300">
-          줄 서 있다 — 동시에 도는 런이 한도(설정 「런」)에 찼다. 도는 런이 끝나면 먼저 온 것부터 시작한다. 「지금 시작」 은 한도를 넘어 바로 시작한다.
-        </p>
-      )}
-      {r.state === 'dropped' && (
-        <p className="rounded-lg border bg-muted px-3 py-2 text-sm text-muted-foreground">버린 런 — {r.reason ?? '버림'}. 기록만 남아 이어서 · 단추 · 노드 조작을 쓸 수 없다.</p>
-      )}
-      {(r.state === 'check' || r.state === 'stopped') && r.reason && (
-        <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">{r.reason}</p>
-      )}
-      {/* 사용량 한도로 기다리는 노드 — 다시 찰 시각에 같은 대화로 이어 간다 */}
-      {r.steps.map(x => r.nodes[x.key]).filter(x => x.wake).map((x, i) => (
-        <p key={i} className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">{x.reason}</p>
-      ))}
-      {/* 무인 런이 건너뛴 노드 — 사람이 나중에 볼 것 */}
-      {r.unattended && r.steps.some(x => r.nodes[x.key].state === 'skipped' && r.nodes[x.key].reason?.startsWith('무인')) && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">
-          <p className="text-xs font-semibold">무인 런이 건너뛴 노드</p>
-          {r.steps.filter(x => r.nodes[x.key].state === 'skipped' && r.nodes[x.key].reason?.startsWith('무인')).map(x => (
-            <button key={x.key} type="button" onClick={() => setSel(x.key)} className="block text-left hover:underline">{x.title} — {r.nodes[x.key].reason!.replace(/^무인 — /, '')}</button>
-          ))}
         </div>
-      )}
-      {view !== 'board' && <Waiting r={r} />}
-      {out !== undefined && <OutputSheet id={r.id} i={out} onClose={() => { location.hash = `#/runs/${r.id}`; }} />}
-      {view !== 'summary' && view !== 'board' && <RepoOutputs id={r.id} />}
-      {/* 런 단추(「내리기」 같은 것)는 처음 여는 결과물 판에서도 — 요약 보기는 제 자리에 따로 둔다 */}
-      {view !== 'summary' && r.actions.length > 0 && r.state !== 'dropped' && <Actions r={r} />}
-      {r.live && watch && <Live id={r.id} />}
-      {view === 'board' ? <Board key={r.id} r={r} />
-        : view === 'summary' && r.summary ? <SummaryView r={r} s={r.summary} toTimeline={() => setView('timeline')} />
-        : view === 'stats' ? <Analysis id={r.id} sel={sel} pick={k => setSel(k === sel ? null : k)} detail={() => detail(false)} />
-        : view === 'canvas' ? <>
-          <RunFlow steps={r.steps} nodes={r.nodes} timeline={r.timeline ?? []} sel={sel} onPick={k => setSel(k === sel ? null : k)} />
+        <NowBar r={r} ps={ps} cut={cut} />
+      </div>
+      <div className="space-y-3 px-4 pb-4">
+        {r.state === 'queued' && (
+          <p className="rounded-lg border border-violet-500/40 bg-violet-500/10 px-3 py-2 text-sm text-violet-800 dark:text-violet-300">
+            줄 서 있다 — 동시에 도는 런이 한도(설정 「런」)에 찼다. 도는 런이 끝나면 먼저 온 것부터 시작한다. 「지금 시작」 은 한도를 넘어 바로 시작한다.
+          </p>
+        )}
+        {r.state === 'dropped' && (
+          <p className="rounded-lg border bg-muted px-3 py-2 text-sm text-muted-foreground">버린 런 — {r.reason ?? '버림'}. 기록만 남아 이어서 · 단추 · 노드 조작을 쓸 수 없다.</p>
+        )}
+        {(r.state === 'check' || r.state === 'stopped') && r.reason && (
+          <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">{r.reason}</p>
+        )}
+        {r.live && watch && <Live id={r.id} />}
+        {/* 사용량 한도로 기다리는 노드 — 다시 찰 시각에 같은 대화로 이어 간다 */}
+        {r.steps.map(x => r.nodes[x.key]).filter(x => x.wake).map((x, i) => (
+          <p key={i} className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">{x.reason}</p>
+        ))}
+        {skipped.length > 0 && (
+          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">
+            <p className="text-xs font-semibold">무인 런이 건너뛴 노드</p>
+            {skipped.map(x => (
+              <button key={x.key} type="button" onClick={() => toNode(x.key)} className="block text-left hover:underline">{x.title} — {r.nodes[x.key].reason!.replace(/^무인 — /, '')}</button>
+            ))}
+          </div>
+        )}
+        <Waiting r={r} />
+        {out !== undefined && <OutputSheet id={r.id} i={out} onClose={() => { location.hash = `#/runs/${r.id}`; }} />}
+        {show === 'canvas' ? <>
+          <RunFlow steps={r.steps} nodes={r.nodes} timeline={r.timeline ?? []} sel={sel} onPick={pick} />
           {detail() ?? <p className="text-xs text-muted-foreground">노드를 누르면 결과 요약 · 보낸 글 · 명령 출력을 본다. 고치는 노드(↳)는 불린 뒤에만 보인다.</p>}
-        </>
-        : <RunTimeline r={r} sel={sel} pick={k => setSel(k === sel ? null : k)} detail={detail} />}
+        </> : (
+          <div className="flex flex-col gap-3 md:flex-row md:items-start">
+            <Rail r={r} ps={ps} cut={cut} cur={cur?.id} show={show} go={go} />
+            <div className="min-w-0 flex-1">{page}</div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
-// 끝난 런 요약(엔진이 남긴 edith-summary.json). 위에서부터 한 일 → 이제 할 일(처음 안 끝난 단계가 「지금」 — 그 단계의 런 단추만 켜진다, 레포 상태가 아래에)
-// → 확인할 것(엔진이 사람 대신 정했거나 확인하지 못한 것) → 주요 산출물(요약이 고른 것, 나머지는 「모두」) → 나머지 런 단추 → 타임라인으로
-function SummaryView({ r, s, toTimeline }: { r: Run; s: Summary; toTimeline: () => void }) {
-  const qc = useQueryClient(), [busy, setBusy] = useState(false), outs = useOutputs(r.id).data ?? [];
-  const now = s.next.findIndex(x => !x.done), all = outs.map((o, i): [OutputItem, number] => [o, i]), key = all.filter(([o]) => s.outputs.includes(o.label));
-  const running = runningOf(r), lastOf = (label: string) => r.acted.find(a => a.label === label);   // acted 는 최근 것부터
-  const press = async (label: string) => {
-    const n = r.actions.findIndex(a => a.label === label);
+const LIVE: NodeState[] = ['running', 'sending', 'blocked', 'check'];
+// 단계 상태 — 고치는 노드(fixOnly — 단계 노드 수엔 안 든다)가 돌아도 지금, 도는 런에서 노드 사이(몇은 끝 · 몇은 대기)도 지금
+const phaseSt = (r: Run, p: Phase): Status => {
+  if (p.groups.some(g => g.keys.some(k => LIVE.includes(r.nodes[k].state)))) return 'live';
+  const st = statusOf(p.keys.map(k => r.nodes[k].state));
+  return st === 'part' && r.state === 'running' ? 'live' : st;
+};
+// 건너뛴 단계 — 노드를 다 건너뛰었거나, 스킬 노드를 다 건너뛰었다(「앱 없으면 건너뜀」 같은 명령 노드만 돈 갈래)
+const idleOf = (r: Run, p: Phase) => {
+  const sk = r.steps.filter(x => p.keys.includes(x.key) && x.kind === 'skill');
+  return p.keys.every(k => r.nodes[k].state === 'skipped') || (sk.length > 0 && sk.every(x => r.nodes[x.key].state === 'skipped'));
+};
+// 단계 화면 이름 — 모두 같은 낱말은 떼고(cut), 이름에 없는 갈래는 앞에(「BE 계획」 에 be 는 군더더기)
+const phaseName = (p: Phase, cut: (n: string) => string) => { const n = cut(p.name); return p.track && !n.toLowerCase().includes(p.track.toLowerCase()) ? `${p.track} ${n}` : n; };
+// 단계 표시 · 글자 색 — ✓ 끝 · ● 지금(사람을 기다리면 주황) · ◐ 여기까지 · ○ 남음
+const markOf = (r: Run, p: Phase): [string, string, string] => {
+  const st = phaseSt(r, p), warn = p.groups.some(g => g.keys.some(k => ['check', 'blocked'].includes(r.nodes[k].state)));
+  return st === 'done' ? ['✓', '✓ 끝', 'text-emerald-700 dark:text-emerald-400']
+    : st === 'live' ? ['●', '● 지금', warn ? 'text-amber-700 dark:text-amber-300' : 'text-sky-700 dark:text-sky-300']
+    : st === 'part' ? ['◐', '◐ 여기까지', 'text-muted-foreground'] : ['○', '○ 남음', 'text-muted-foreground'];
+};
+// 단계 시작 · 걸린 시간 — 사람을 기다리는 명령 노드는 뺀다(runFlow.ts phaseTime)
+const phaseTook = (r: Run, p: Phase) => phaseTime(r.timeline ?? [], p.groups.flatMap(g => g.keys).filter(k => !r.steps.find(x => x.key === k)?.humanWait), Date.now());
+// 끝난 노드 수 / 세는 노드 수(고치는 노드는 안 센다)
+const doneOf = (r: Run, p: Phase) => `${p.keys.filter(k => ['done', 'skipped'].includes(r.nodes[k].state)).length}/${p.keys.length}`;
+const AMBER = 'bg-amber-500/15 text-amber-800 dark:text-amber-300';
+const chip = (text: string, cls: string) => <span className={`rounded-full px-2 py-px text-[0.6875rem] font-semibold ${cls}`}>{text}</span>;
+
+// 지금 줄 — 레일에서 무엇을 보든 머리줄 바로 아래. 도는 런은 지금 노드(단계 › 노드)와 몇 분째, 끝난 런은 남은 일. 오른쪽에 다음 할 일과 그 런 단추.
+// 다음 할 일은 엔진이 남긴 런 요약(edith-summary.json)에서 — 서버가 끝난 런에만 싣는다
+const BAR = {
+  pass: ['border-emerald-500/50 bg-emerald-500/5', 'text-emerald-700 dark:text-emerald-400'], soft: ['bg-card', 'text-muted-foreground'],
+  violet: ['border-violet-500/50 bg-violet-500/5', 'text-violet-700 dark:text-violet-300'], warn: ['border-amber-500/50 bg-amber-500/5', 'text-amber-700 dark:text-amber-300'],
+  run: ['border-sky-500/50 bg-sky-500/5', 'text-sky-700 dark:text-sky-300'],
+} as const;
+function NowBar({ r, ps, cut }: { r: Run; ps: Phase[]; cut: (n: string) => string }) {
+  const next = r.summary?.next.find(x => !x.done), step = r.steps.find(x => LIVE.includes(r.nodes[x.key].state)), st = step && r.nodes[step.key].state;
+  const place = (k: string) => { const p = ps.find(x => x.groups.some(g => g.keys.includes(k))); return p ? `${phaseName(p, cut)} › ` : ''; };
+  const since = step && (r.timeline ?? []).findLast(e => e.kind === 'node' && e.keys[0] === step.key && e.tone === 'now');
+  const [lead, tone, text]: [string, keyof typeof BAR, string] = r.state === 'done' ? ['✓ 끝', 'pass', next ? `남은 일 — ${next.label}` : '끝났다']
+    : r.state === 'dropped' ? ['버림', 'soft', r.reason ?? '버린 런']
+    : r.state === 'queued' ? ['대기', 'violet', '줄 서 있다 — 도는 런이 끝나면 시작한다']
+    : r.state === 'stopped' ? ['멈춤', 'soft', r.reason ?? '멈췄다 — 「이어서」 로 이어 간다']
+    : step ? [st === 'check' ? '! 확인 필요' : st === 'blocked' ? '● 답 기다림' : '● 지금', st === 'check' || st === 'blocked' ? 'warn' : 'run', `${place(step.key)}${step.kind === 'command' ? '$ ' : ''}${step.title}`]
+    : ['● 도는 중', 'run', '다음 노드 차례'];
+  const right = next && (ended(r.state) ? next.note : `끝나면 · ${next.label}`);
+  return (
+    <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border px-4 py-2.5 ${BAR[tone][0]}`}>
+      <span className={`shrink-0 text-xs font-bold ${BAR[tone][1]}`}>{lead}</span>
+      <span className="min-w-0 text-sm font-semibold">{text}</span>
+      {since && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{dur(Date.now() - since.t)}째</span>}
+      <span className="flex-1" />
+      {right && <span className="min-w-0 truncate text-xs text-muted-foreground">{right}</span>}
+      <NextButton r={r} />
+    </div>
+  );
+}
+
+// 다음 할 일(요약의 처음 안 끝난 단계)에 붙은 런 단추 — 단추가 하나라도 도는 동안은 못 누른다(그 단추면 「도는 중 · 몇 초」). 글을 받는 단추는 「할 일 · 런 단추」 줄에서
+function NextButton({ r }: { r: Run }) {
+  const qc = useQueryClient(), [busy, setBusy] = useState(false);
+  const label = r.summary?.next.find(x => !x.done)?.action, n = label ? r.actions.findIndex(a => a.label === label) : -1;
+  if (n < 0 || r.state === 'dropped') return null;
+  const a = r.actions[n], running = runningOf(r), mine = running?.label === a.label;
+  const press = async () => {
     setBusy(true);
     try { await pressAction(qc, r.id, n, ''); }
     catch (e) { toast(`하지 못했다 — ${(e as Error).message}`, 5000); }
     setBusy(false);
   };
+  return <Button size="sm" className="h-7 shrink-0 text-xs" disabled={busy || !!a.ask || !!running} aria-busy={mine || undefined}
+    title={a.ask ? '글을 받는 단추 — 「할 일 · 런 단추」 의 런 단추 줄에서' : a.hint} onClick={() => void press()}>{mine ? `${a.label} — 도는 중 · ${secs(running.at)}` : a.label}</Button>;
+}
+
+// 왼쪽 레일 — 맨 위 「단계」(접으면 지금 보는 단계 한 줄, 펴면 단계마다 한 줄 · 건너뛴 단계는 한 줄로 묶음), 아래로 할 일 · 확인할 것 · 산출물 · 분석.
+// 「단계」 를 폈는지는 이 브라우저에 기억한다(런을 바꿔도 그대로)
+function Rail({ r, ps, cut, cur, show, go }: { r: Run; ps: Phase[]; cut: (n: string) => string; cur?: string; show: Show; go: (v: Show, p?: string | null) => void }) {
+  const [open, setOpenState] = useState(() => { try { return localStorage.getItem('edith.runs.stages') === 'on'; } catch { return false; } });
+  const setOpen = (v: boolean) => { setOpenState(v); try { localStorage.setItem('edith.runs.stages', v ? 'on' : 'off'); } catch { /* 저장 안 됨 */ } };
+  const [skips, setSkips] = useState(false), outs = useOutputs(r.id).data ?? [];
+  const shown = ps.filter(p => !idleOf(r, p)), idle = ps.filter(p => idleOf(r, p)), now = ps.find(p => p.id === cur), onPhase = show === 'phase';
+  const finished = shown.filter(p => statusOf(p.keys.map(k => r.nodes[k].state)) === 'done').length;
+  // 단계 줄 오른쪽 — 지금 단계는 끝난 노드 수, 끝난 단계는 걸린 시간
+  const side = (p: Phase) => { const st = phaseSt(r, p), t = phaseTook(r, p); return st === 'live' ? doneOf(r, p) : st === 'wait' || !t ? '' : dur(t.took); };
+  const tone = (on: boolean) => on ? 'border-primary bg-accent text-accent-foreground' : 'border-transparent hover:bg-muted/70';
+  const row = (on: boolean) => `flex w-full items-center gap-1.5 rounded-md border-l-2 px-2.5 text-left ${tone(on)}`;
+  const checks = r.summary?.check.reduce((n, g) => n + g.items.length, 0) ?? 0;
+  const todo = !!r.summary?.next.length || (r.actions.length > 0 && r.state !== 'dropped');
+  const item = (v: Show, label: string, badge?: ReactNode) => (
+    <button type="button" aria-pressed={show === v} onClick={() => go(v)} className={`${row(show === v)} py-2 text-[0.8125rem] font-semibold`}>
+      <span className="min-w-0 flex-1">{label}</span>{badge}
+    </button>
+  );
   return (
-    <div className="space-y-3">
-      <section className="space-y-2 rounded-xl border border-emerald-500/40 bg-emerald-500/5 px-4 py-3.5" aria-label="이 런이 한 일">
-        <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">✓ 끝 — 이 런이 한 일</p>
-        {s.title && <h2 className="text-lg font-bold">{s.title}</h2>}
-        <ul className="list-disc space-y-0.5 pl-5 text-sm">{s.did.map((x, i) => <li key={i}>{x}</li>)}</ul>
-        {s.chips.length > 0 && <p className="flex flex-wrap gap-1.5">{s.chips.map(c => <span key={c} className="rounded-full border bg-card px-2.5 py-0.5 text-xs">{c}</span>)}</p>}
-      </section>
-      {s.next.length > 0 && (
-        <section className="space-y-2.5 rounded-xl border bg-card px-4 py-3.5" aria-label="이제 할 일">
-          <h2 className="text-sm font-bold">이제 할 일</h2>
-          <ol className="grid gap-2 md:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
-            {s.next.map((x, i) => {
-              const a = x.action ? r.actions.find(y => y.label === x.action) : undefined, on = i === now;
-              return (
-                <li key={i} className={`flex flex-col gap-1.5 rounded-lg p-3 ${on ? 'border-2 border-primary bg-primary/5' : 'border'} ${x.done ? 'opacity-70' : ''}`}>
-                  <span className="text-xs font-semibold text-muted-foreground">{x.done ? '✓ 끝' : on ? `${i + 1} · 지금` : `${i + 1}`}</span>
-                  <strong className="text-sm">{x.label}</strong>
-                  {x.note && <span className="text-xs text-muted-foreground">{x.note}</span>}
-                  {a && <Button size="sm" variant={on ? 'default' : 'outline'} className="mt-auto h-7 self-start text-xs" disabled={!on || busy || !!a.ask || !!running} aria-busy={running?.label === a.label || undefined}
-                    title={a.ask ? '글을 받는 단추 — 아래 「런 단추」 줄에서' : a.hint} onClick={() => void press(a.label)}>{running?.label === a.label ? `${a.label} — 도는 중 · ${secs(running.at)}` : a.label}</Button>}
-                  {/* 마지막으로 누른 결과 — 끝났는지 그 자리에서(출력은 아래 「최근 단추」) */}
-                  {a && (() => { const l = lastOf(a.label); return l && l.code !== null && <span className={`text-xs ${l.code === 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-destructive'}`}>{l.code === 0 ? '✓' : '✗'} {when(l.at)} {l.code === 0 ? '끝' : `끝 코드 ${l.code}`}{l.note ? ` · ${l.note}` : ''}</span>; })()}
-                </li>
-              );
-            })}
-          </ol>
-          <Repos id={r.id} />
-        </section>
-      )}
-      {s.check.length > 0 && (
-        <section className="space-y-2.5 rounded-xl border border-amber-500/40 bg-amber-500/5 px-4 py-3.5" aria-label="확인할 것">
-          <h2 className="text-sm font-bold">확인할 것 <span className="text-xs font-normal text-amber-800 dark:text-amber-300">— 엔진이 사람 대신 정했거나 확인하지 못한 것</span></h2>
-          {s.check.map(g => (
-            <div key={g.title}>
-              <p className="text-sm font-semibold">{g.title}{g.note && <span className="ml-2 text-xs font-normal text-muted-foreground">{g.note}</span>}</p>
-              <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm">{g.items.map((x, i) => <li key={i}>{x}</li>)}</ul>
-            </div>
-          ))}
-        </section>
-      )}
-      {all.length > 0 && (
-        <section className="space-y-2 rounded-xl border bg-card px-4 py-3.5" aria-label="산출물">
-          <h2 className="text-sm font-bold">산출물</h2>
-          <OutputChips id={r.id} items={key.length ? key : all} />
-          {key.length > 0 && key.length < all.length && (
-            <details><summary className="cursor-pointer text-xs text-muted-foreground">모두 {all.length}</summary><div className="mt-1.5"><OutputChips id={r.id} items={all} /></div></details>
-          )}
-        </section>
-      )}
-      {r.actions.length > 0 && r.state !== 'dropped' && <Actions r={r} />}
-      <button type="button" onClick={toTimeline} className="flex w-full items-center gap-2 rounded-xl border bg-card px-4 py-2.5 text-left text-sm hover:border-primary/60">
-        <span className="font-semibold">지나온 길</span><span className="text-xs text-muted-foreground">체인마다 걸린 시간 · 고친 것 · 건너뛴 것</span><span className="ml-auto text-xs font-semibold text-primary">타임라인으로 ›</span>
+    <nav aria-label="런 칸" className="flex shrink-0 flex-col gap-0.5 md:w-48">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`flex w-full flex-col gap-px rounded-md border-l-2 px-2.5 py-2 text-left ${tone(onPhase && !open)}`}>
+        <span className="flex items-center gap-1.5 text-[0.8125rem] font-semibold"><span className="w-2.5 text-xs text-muted-foreground">{open ? '▾' : '▸'}</span>단계
+          <span className="ml-auto text-[0.6875rem] font-normal text-muted-foreground tabular-nums">{finished}/{shown.length}</span></span>
+        {now && <span className={`truncate pl-4 text-xs font-semibold ${markOf(r, now)[2]}`}>{markOf(r, now)[0]} {phaseName(now, cut)}{phaseSt(r, now) === 'live' ? ` ${doneOf(r, now)}` : ''}</span>}
       </button>
+      {open && shown.map(p => {
+        const [mark, , color] = markOf(r, p), on = onPhase && p.id === cur, live = phaseSt(r, p) === 'live';
+        return (
+          <button key={p.id} type="button" aria-pressed={on} title={p.name} onClick={() => go('phase', p.id)} className={`${row(on)} py-1.5 text-[0.8125rem]`}>
+            <span className={`w-3 shrink-0 text-xs font-bold ${on ? '' : color}`}>{mark}</span>
+            <span className={`min-w-0 flex-1 truncate ${live || on ? 'font-semibold' : ''}`}>{phaseName(p, cut)}</span>
+            <span className={`shrink-0 text-[0.6875rem] tabular-nums ${live ? 'text-sky-700 dark:text-sky-300' : 'text-muted-foreground'}`}>{side(p)}</span>
+          </button>
+        );
+      })}
+      {open && idle.length > 0 && <>
+        <button type="button" aria-expanded={skips} onClick={() => setSkips(!skips)} className="py-0.5 pl-7 text-left text-xs text-muted-foreground hover:text-foreground">{skips ? '▾' : '▸'} 건너뜀 {idle.length}</button>
+        {skips && <p className="pb-1 pl-7 text-xs text-muted-foreground line-through">{idle.map(p => phaseName(p, cut)).join(' · ')}</p>}
+      </>}
+      <span className="mx-1.5 my-2 h-px bg-border" aria-hidden />
+      {todo && item('todo', '할 일 · 런 단추')}
+      {checks > 0 && item('check', '확인할 것', chip(String(checks), AMBER))}
+      {item('outs', '산출물 · 레포 · 입력', outs.length > 0 && chip(String(outs.length), 'bg-muted text-muted-foreground'))}
+      {item('stats', '분석')}
+    </nav>
+  );
+}
+
+// 단계 하나 — 머리(상태 · 시작 · 걸린 시간 · 「이 단계부터 다시」), 소제목(엔진 안 체인)마다 노드 줄(누르면 그 자리에 자세히), 그 단계로 되돌린 기록, 그 단계가 만든 산출물
+function PhasePage({ r, p, cut, sel, pick, busy, armed, arm, act, detail }: {
+  r: Run; p: Phase; cut: (n: string) => string; sel: string | null; pick: (k: string) => void; busy: boolean; armed: string; arm: (k: string) => void;
+  act: (what: 'rewind', key: string) => Promise<void>; detail: () => ReactNode;
+}) {
+  const outs = useOutputs(r.id).data ?? [];
+  const all = p.groups.flatMap(g => g.keys), st = phaseSt(r, p), [, mark, color] = markOf(r, p), t = phaseTook(r, p), name = phaseName(p, cut);
+  const stepOf = (k: string) => r.steps.find(x => x.key === k)!;
+  // 이 단계 안으로 되돌린 기록 — 되돌린 자리(노드 · 체인 · 엔진)의 맨 앞 이름이 이 단계다
+  const backs = (r.rewinds ?? []).filter(b => b.to.split('.')[0] === p.id);
+  const fixes = all.filter(k => stepOf(k).fixOnly && r.nodes[k].attempt > 0).length;
+  const meta = [t && `${hhmm(t.start)} 시작`, t && st !== 'wait' && `${dur(t.took)}${st === 'live' ? '째' : ''}`].filter(Boolean).join(' · ');
+  const made = outs.map((o, i): [OutputItem, number] => [o, i]).filter(([o]) => !!o.node && all.includes(o.node));
+  const named = p.groups.some(g => g.name);
+  // 이 단계부터 다시 — 두 번 눌러 한다. 도는 중에는 실행기가 거절해서 막아 둔다
+  // shortcut: 서버 act 가 노드 키만 받아 단계의 첫 노드로 되돌린다 — 첫 노드에 화살표로 이어지지 않은 단계 노드는 그대로 남는다, 서버가 자리 키(앞붙이)를 받으면 p.id 로
+  const first = p.keys[0], on = armed === `phase:${p.id}`;
+  return (
+    <section className="space-y-2 rounded-xl border bg-card px-4 py-3.5" aria-label={p.name}>
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+        <span className={`text-xs font-semibold ${color}`}>{mark}</span>
+        <h2 className="text-lg font-bold" title={p.name}>{name}</h2>
+        {backs.length > 0 && chip(`되돌림 ${backs.length}`, AMBER)}
+        {fixes > 0 && chip(`고침 ${fixes}`, AMBER)}
+        {st === 'live' && chip(doneOf(r, p), 'bg-sky-500/15 text-sky-800 dark:text-sky-300')}
+        <span className="text-xs text-muted-foreground tabular-nums">{meta}</span>
+        {st !== 'wait' && r.state !== 'dropped' && first && (
+          <Button size="sm" variant="outline" disabled={busy || r.state === 'running'} title={r.state === 'running' ? '도는 중에는 못 한다 — 「멈춤」 뒤에' : '이 단계 첫 노드와 뒤에 이어진 노드를 처음으로 돌려 여기서부터 다시 돈다(작업 문서는 그대로)'}
+            className={`ml-auto h-7 text-xs ${on ? 'border-amber-500 bg-amber-500 text-white hover:bg-amber-500/90' : ''}`}
+            onClick={() => { if (!on) return arm(`phase:${p.id}`); arm(''); void act('rewind', first); }}>{on ? `「${name}」 부터 다시 — 한 번 더` : '이 단계부터 다시'}</Button>
+        )}
+      </div>
+      <div className="space-y-px">
+        {p.groups.map((g, i) => {
+          const counted = g.keys.filter(k => !stepOf(k).fixOnly);
+          return (
+            <Fragment key={i}>
+              {named && g.name && <p className="flex items-center gap-2 pt-2 pb-0.5 text-xs font-semibold text-muted-foreground">{g.name}<span className="h-px flex-1 bg-border" />
+                <span className="tabular-nums">{counted.filter(k => ['done', 'skipped'].includes(r.nodes[k].state)).length}/{counted.length}</span></p>}
+              {/* 고치는 노드는 불린 뒤에만 */}
+              {g.keys.filter(k => !(stepOf(k).fixOnly && r.nodes[k].attempt === 0)).map(k => <NodeRow key={k} r={r} s={stepOf(k)} on={sel === k} pick={() => pick(k)} detail={detail} />)}
+            </Fragment>
+          );
+        })}
+      </div>
+      {backs.map(b => <p key={b.at} className="text-[0.8125rem] text-amber-700 dark:text-amber-400">↺ {hhmm(b.at)} 되돌림 → {b.name.split(' › ').at(-1)} · {b.reason}</p>)}
+      {made.length > 0 && <div className="flex flex-wrap items-center gap-1.5 border-t pt-2"><span className="text-xs text-muted-foreground">이 단계가 만든 것</span><OutputChips id={r.id} items={made} /></div>}
+    </section>
+  );
+}
+
+// 노드 한 줄 — 상태 점 · 이름 · 꼬리표 · 시간, 아래에 결과 첫 줄(확인 필요면 까닭, 도는 스킬 노드면 오른쪽 런 pane 대화의 마지막 글). 누르면 바로 아래에 자세히
+type ChatItem = { kind: string; text: string };
+function NodeRow({ r, s, on, pick, detail }: { r: Run; s: Step; on: boolean; pick: () => void; detail: () => ReactNode }) {
+  const n = r.nodes[s.key], cmd = s.kind === 'command', pane = s.track ? r.panes?.[s.track]?.pane : r.pane, talk = n.state === 'running' && !cmd && !!pane;
+  const chat = useQuery({ queryKey: ['chat', pane], queryFn: () => get<{ items: ChatItem[] }>(`/api/herdr/panes/${pane}/chat`), enabled: talk, refetchInterval: 3000 });
+  const last = (r.timeline ?? []).findLast(e => e.kind === 'node' && e.keys[0] === s.key);
+  const time = last?.tone === 'now' ? `${dur(Date.now() - last.t)}째` : n.state === 'done' && last?.work ? dur(last.work) : '';
+  const ask = n.state === 'check' || n.state === 'blocked', quiet = n.state === 'wait' || n.state === 'skipped';
+  const said = n.state === 'blocked' ? '답을 기다린다 — 오른쪽 런 pane 의 질문 창'
+    : n.state === 'check' ? n.reason ?? n.summary ?? '확인이 필요하다 — 「이어서」 · 「건너뛰기」'
+    : talk ? chat.data?.items.findLast(x => x.kind === 'text')?.text
+    : n.state === 'skipped' ? (n.reason === '건너뜀' ? undefined : short(n.reason))
+    : cmd ? undefined : n.line;   // 명령 노드의 결과 줄은 「끝 코드 0」 뿐이라 뺀다(자세히에 명령 · 출력)
+  return (
+    <div>
+      <button type="button" aria-expanded={on} onClick={pick}
+        className={`flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left ${on ? 'bg-muted' : LIVE.includes(n.state) ? (ask ? 'bg-amber-500/8 hover:bg-muted' : 'bg-sky-500/8 hover:bg-muted') : 'hover:bg-muted/70'}`}>
+        <span className={`mt-1.5 shrink-0 rounded-full ${cmd ? 'size-1.5' : 'size-2'} ${n.state === 'wait' ? 'border-[1.5px] border-muted-foreground/50' : NODE[n.state][1]}`} />
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span className={`text-sm ${quiet ? 'text-muted-foreground' : cmd ? '' : 'font-semibold'}`}>{cmd ? '$ ' : ''}{s.fixOnly ? '↳ ' : ''}{s.title}</span>
+            {ask && chip(NODE[n.state][0], AMBER)}
+            {n.attempt > 1 && chip(`${n.attempt}번째 시도`, 'bg-muted text-muted-foreground')}
+            {n.fails > 0 && chip(`고침 ${n.fails}`, AMBER)}
+          </span>
+          {said && <span className={`mt-0.5 line-clamp-2 block text-xs ${ask ? 'text-amber-800 dark:text-amber-300' : 'text-muted-foreground'}`}>{said}</span>}
+        </span>
+        {time && <span className="shrink-0 pt-0.5 text-xs text-muted-foreground tabular-nums">{time}</span>}
+      </button>
+      {on && <div className="my-1 ml-5">{detail()}</div>}
     </div>
   );
 }
 
-// 큰 단계 — 맨 위 엔진에 놓인 체인 · 엔진(펼친 상자 맨 바깥)마다 한 칸(runFlow.ts phases). 도는 것(파랑) · 확인 필요(주황)만 색 칩에 끝난 수,
-// 끝난 단계는 ✓ 글자만 흐리게, 노드 반 이상을 건너뛴 단계는 줄 그어. 이름이 모두 같은 낱말(엔진 이름)로 시작하면 떼고 — 전체 이름 · 수는 마우스를 올리면
-function Phases({ r }: { r: Run }) {
-  const ps = phases(r.steps).filter(p => p.keys.length);
-  if (ps.length < 2) return null;
-  const cut = dropShared(ps.map(p => p.name));
+// 할 일 — 엔진이 남긴 끝난 런 요약(edith-summary.json)의 이 런이 한 일 · 다음 할 일. 다음 할 일은 단계 줄 하나와 지금 단계 카드(그 단계의 런 단추),
+// 끝난 단계는 그 단추를 마지막으로 누른 결과, 아래에 그 밖 런 단추(단계 카드에 있는 단추는 뺀다) · 최근 단추
+function Todo({ r }: { r: Run }) {
+  const s = r.summary, next = s?.next ?? [], now = next.findIndex(x => !x.done), over = ended(r.state);
+  const lasts = next.filter(x => x.done && x.action).flatMap(x => {
+    const a = r.acted.find(y => y.label === x.action && y.code !== null);   // acted 는 최근 것부터
+    return a ? [`${x.label} — ${a.code === 0 ? '✓' : '✗'} ${when(a.at)} ${a.code === 0 ? '끝' : `끝 코드 ${a.code}`}`] : [];
+  });
+  const skip = next.flatMap(x => x.action ? [x.action] : []);
   return (
-    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-      {ps.map(p => {
-        const st = p.keys.map(k => r.nodes[k].state), done = st.filter(x => x === 'done').length, skip = st.filter(x => x === 'skipped').length;
-        const live = st.some(x => x === 'running' || x === 'sending' || x === 'blocked'), name = cut(p.name);
-        // 갈래 이름은 단계 이름에 없을 때만 앞에(「BE 계획」 에 be 는 군더더기)
-        const label = <>{p.track && !name.toLowerCase().includes(p.track.toLowerCase()) && <span className="mr-1 font-mono opacity-75">{p.track}</span>}{name}</>;
-        const tip = `${p.name} — 노드 ${st.length}개 · 끝 ${done} · 건너뜀 ${skip}`;
-        if (live || st.includes('check')) return <span key={p.id} title={tip} className={`rounded-full px-2 py-0.5 font-semibold tabular-nums ${live ? 'bg-sky-500/15 text-sky-800 dark:text-sky-300' : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'}`}>{label} {done + skip}/{st.length}</span>;
-        if (done + skip < st.length) return <span key={p.id} title={tip} className="text-muted-foreground/70 tabular-nums">{label}{done + skip ? ` ${done + skip}/${st.length}` : ''}</span>;
-        return skip >= done ? <span key={p.id} title={`${tip} — 거의 건너뜀`} className="text-muted-foreground/60 line-through">{label}</span>
-          : <span key={p.id} title={tip} className="text-muted-foreground"><span className="mr-0.5 text-emerald-600 dark:text-emerald-400">✓</span>{label}</span>;
-      })}
-    </p>
+    <div className="space-y-3">
+      {s && s.did.length > 0 && (
+        <section className="space-y-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/5 px-4 py-3" aria-label="이 런이 한 일">
+          <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">{over ? '✓ 끝 — 이 런이 한 일' : '이 런이 한 일'}</p>
+          <ul className="list-disc space-y-0.5 pl-5 text-sm">{s.did.map((x, i) => <li key={i}>{x}</li>)}</ul>
+        </section>
+      )}
+      <section className="space-y-2.5 rounded-xl border bg-card px-4 py-3.5" aria-label="할 일">
+        <h2 className="flex flex-wrap items-baseline gap-x-2 text-sm font-bold">할 일{s && s.chips.length > 0 && <span className="text-xs font-normal text-muted-foreground">{s.chips.join(' · ')}</span>}</h2>
+        {next.length > 0 && (
+          <ol className="flex flex-wrap items-center gap-1">
+            {next.map((x, i) => (
+              <Fragment key={i}>
+                {i > 0 && <li aria-hidden className="text-muted-foreground">›</li>}
+                <li className={`flex h-7 items-center gap-1.5 rounded-full px-3 text-[0.8125rem] ${i === now ? 'bg-primary font-semibold text-primary-foreground' : x.done ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
+                  <b>{x.done ? '✓' : i + 1}</b>{x.label}
+                </li>
+              </Fragment>
+            ))}
+          </ol>
+        )}
+        {now >= 0 && (
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border-2 border-primary bg-primary/5 px-3 py-2.5">
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold">{over ? '지금 할 일' : '런이 끝나면'} · {next[now].label}</span>
+              {next[now].note && <span className="block text-xs text-muted-foreground">{next[now].note}</span>}
+            </span>
+            <NextButton r={r} />
+          </div>
+        )}
+        {lasts.length > 0 && <p className="text-xs text-muted-foreground">{lasts.join(' · ')}</p>}
+        {r.actions.length > 0 && r.state !== 'dropped' && <Actions r={r} skip={skip} />}
+      </section>
+    </div>
+  );
+}
+
+// 확인할 것 — 엔진이 사람 대신 정했거나 확인하지 못한 것(런 요약). 앞 셋만, 나머지는 펼친다
+function Checks({ gs }: { gs: Summary['check'] }) {
+  const [all, setAll] = useState(false), total = gs.reduce((n, g) => n + g.items.length, 0);
+  return (
+    <section className="space-y-2.5 rounded-xl border border-amber-500/40 bg-amber-500/5 px-4 py-3.5" aria-label="확인할 것">
+      <h2 className="text-sm font-bold">확인할 것 <span className="text-xs font-normal text-amber-800 dark:text-amber-300">— 엔진이 사람 대신 정했거나 확인하지 못한 것</span></h2>
+      {firstChecks(gs, all ? Infinity : 3).map((g, i) => (
+        <div key={i}>
+          <p className="text-sm font-semibold">{g.title}{g.note && <span className="ml-2 text-xs font-normal text-muted-foreground">{g.note}</span>}</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm marker:text-amber-500">{g.items.map((x, j) => <li key={j}>{x}</li>)}</ul>
+        </div>
+      ))}
+      {total > 3 && <button type="button" onClick={() => setAll(!all)} className="text-xs font-semibold text-amber-800 hover:underline dark:text-amber-300">{all ? '접기' : `나머지 ${total - 3}개`}</button>}
+    </section>
+  );
+}
+
+// 산출물 · 레포 · 입력 — 엔진이 판에 올린(board) · 런 요약이 고른 산출물은 줄로(산출물 단추가 있으면 줄 끝에), 나머지는 「그 밖 산출물」 에 접고, 아래에 레포 커밋 상태와 런 입력
+function Outs({ r }: { r: Run }) {
+  const outs = useOutputs(r.id).data ?? [], [view, setView] = useState<{ i: number; band: boolean } | null>(null);
+  const { main, rest } = mainOutputs(outs, r.summary?.outputs);
+  return (
+    <div className="space-y-3">
+      <section className="space-y-2 rounded-xl border bg-card px-4 py-3.5" aria-label="산출물">
+        <p className="flex flex-wrap items-baseline gap-x-2"><span className="text-sm font-bold">산출물 {outs.length}</span>
+          <span className="text-xs text-muted-foreground">{outs.length ? '누르면 보기 창으로 연다(파일 이름 · 설명은 마우스를 올리면)' : '엔진이 남긴 산출물이 없다'}</span></p>
+        {main.length > 0 && <ul>{main.map(i => <OutRow key={i} id={r.id} o={outs[i]} i={i} open={band => setView({ i, band })} />)}</ul>}
+        {rest.length > 0 && (
+          <details className="text-sm"><summary className="cursor-pointer pl-2 text-xs text-muted-foreground">그 밖 산출물 {rest.length}</summary>
+            <div className="mt-1.5 pl-2"><Outputs id={r.id} items={rest.map(i => [outs[i], i])} /></div></details>
+        )}
+        <div className="border-t pt-2.5 empty:hidden"><Repos id={r.id} /></div>
+      </section>
+      <About r={r} />
+      {view && <OutputSheet id={r.id} i={view.i} band0={view.band} onClose={() => setView(null)} />}
+    </div>
+  );
+}
+// 산출물 한 줄 — 묶음 · 이름 · 파일 이름, 산출물 단추(공방 on: "output")가 있으면 줄 끝에(누르면 그 띠를 편 채로 연다). 주소는 새 탭
+// shortcut: 단추 이름은 산출물 목록 API 에 없어 줄마다 그 파일을 한 번 읽는다 — 줄이 많아 느리면 서버 목록(src/outputs.ts listOutputs)에 act 를 싣는다
+function OutRow({ id, o, i, open }: { id: number; o: OutputItem; i: number; open: (band: boolean) => void }) {
+  const act = useOutput(id, i, !!o.path && !o.error).data?.act;
+  const cls = 'flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-muted/70';
+  const body = <><span className="w-14 shrink-0 truncate text-xs text-muted-foreground">{o.group}</span><span className="min-w-0 flex-1 truncate text-sm font-semibold">{o.label}{o.url ? ' ↗' : ''}</span></>;
+  return (
+    <li className="flex items-center gap-1.5">
+      {o.url ? <a href={o.url} target="_blank" rel="noreferrer" title={o.url} className={cls}>{body}</a>
+        : <button type="button" disabled={!!o.error} title={[o.note, o.error ?? o.path].filter(Boolean).join('\n')} onClick={() => open(false)} className={`${cls} disabled:opacity-50`}>
+          {body}<span className="max-w-40 shrink-0 truncate text-xs text-muted-foreground">{o.path?.split(/[\\/]/).at(-1)}</span></button>}
+      {act && <Button size="sm" className="h-6 shrink-0 text-xs" title={act.hint} onClick={() => open(true)}>▶ {act.label}</Button>}
+    </li>
+  );
+}
+// 입력 — 한 줄로 접어 두고, 펼치면 나머지 줄과 공방 · 작업 폴더 · 브랜치 · 시작 · 런 폴더. 주소뿐인 첫 줄은 누르면 새 탭
+function About({ r }: { r: Run }) {
+  const [first, ...more] = r.input.split('\n');
+  return (
+    <details className="rounded-lg border bg-card px-3 py-2 text-sm">
+      <summary className="cursor-pointer"><span className="mr-2 text-xs font-semibold text-muted-foreground">{r.input ? '입력' : '정보'}</span>
+        {/^https?:\/\/\S+$/.test(first) ? <a href={first} target="_blank" rel="noreferrer" className="break-all text-primary underline-offset-2 hover:underline">{first.replace(/^https?:\/\//, '')}</a> : first}
+        {more.length > 0 && <span className="text-muted-foreground"> 외 {more.length}줄</span>}</summary>
+      {more.length > 0 && <p className="mt-1.5 whitespace-pre-wrap">{more.join('\n')}</p>}
+      <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <span>공방 <span className="font-mono text-foreground">{r.engine}/</span></span>
+        <span>작업 폴더 <span className="font-mono text-foreground">{r.cwd}</span></span>
+        {r.branch && <span>브랜치 <span className="font-mono text-foreground">{r.branch}</span></span>}
+        <span>시작 {when(r.created)}</span>
+        <span title={r.dir}>런 폴더 <span className="font-mono">{r.dir.replace(/^\/(Users|home)\/[^/]+/, '~')}</span></span>
+      </p>
+    </details>
   );
 }
 
@@ -765,15 +1004,14 @@ function Live({ id }: { id: number }) {
 // 레포 — 엔진이 작업 문서에 남긴 edith-repos.json 의 레포마다 커밋 상태(서버가 git 으로 읽는다 — src/repos.ts). 커밋 · 정리는 엔진의 런 단추로
 type Repo = { name: string; path: string; branch?: string; base: string; error?: string; head?: string; dirty?: number; ahead?: number; pushed?: boolean | null; fresh?: boolean; more?: { base: string; ahead: number | null }[] };
 const useRepos = (id: number) => useQuery({ queryKey: ['run-repos', id], queryFn: () => get<Repo[]>(`/api/runs/${id}/repos`), refetchInterval: 15_000 });
-// bare — 「레포 · 산출물」 줄 안에(테두리 없이)
-function Repos({ id, bare }: { id: number; bare?: boolean }) {
+function Repos({ id }: { id: number }) {
   const q = useRepos(id);
   const [diff, setDiff] = useState<number | null>(null);
   const d = useQuery({ queryKey: ['run-repo-diff', id, diff], queryFn: () => get<{ name: string; from: string; text: string }>(`/api/runs/${id}/repos/${diff}/diff`), enabled: diff !== null });
   if (!q.data?.length) return null;
   const chip = 'rounded-full px-2 py-px text-[0.6875rem] font-semibold';
   return (
-    <section className={bare ? 'min-w-0' : 'rounded-lg border bg-card px-3 py-2 text-sm'}>
+    <section className="min-w-0 text-sm">
       <p className="mb-1 text-xs font-semibold text-muted-foreground">레포 — 커밋 상태(15초마다 git 에서 읽는다)</p>
       <ul className="space-y-1">
         {q.data.map((x, i) => (
@@ -836,198 +1074,13 @@ function Outputs({ id, items }: { id: number; items: [OutputItem, number][] }) {
   if (!items.length) return null;
   const gs = groupOutputs(items);
   return (
-    <section className="min-w-0">
-      <p className="mb-1 text-xs font-semibold text-muted-foreground">산출물 {items.length} — 엔진이 남긴 문서 · 주소(누르면 본다, 파일 이름은 마우스를 올리면)</p>
-      <div className={gs.length > 1 ? 'grid gap-x-4 gap-y-2.5 sm:grid-cols-2' : ''}>
-        {gs.map(g => (
-          <div key={g.name} className="min-w-0 space-y-1">
-            {g.name && <p className="text-[0.6875rem] font-semibold text-muted-foreground">{g.name} {groupSize(g)}</p>}
-            <OutputChips id={id} items={g.items} folds={g.folds} />
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-// 레포 · 산출물 — 자주 보지 않아 「입력」 줄처럼 한 줄로 접어 둔다(펼치면 왼쪽 레포 · 오른쪽 산출물). 접혀도 레포 문제 · 커밋 안 한 파일은 색으로
-function RepoOutputs({ id }: { id: number }) {
-  const repos = useRepos(id).data ?? [], outs = useOutputs(id).data ?? [];
-  if (!repos.length && !outs.length) return null;
-  const dirty = repos.reduce((n, x) => n + (x.dirty ?? 0), 0), bad = repos.filter(x => x.error).length;
-  const count = [repos.length ? `레포 ${repos.length}` : '', outs.length ? `산출물 ${outs.length}` : ''].filter(Boolean).join(' · ');
-  return (
-    <details className="rounded-lg border bg-card px-3 py-2 text-sm">
-      <summary className="cursor-pointer"><span className="mr-2 text-xs font-semibold text-muted-foreground">레포 · 산출물</span>
-        {bad > 0 && <span className="font-semibold text-rose-700 dark:text-rose-300">레포 확인 필요 {bad} · </span>}
-        {dirty > 0 && <span className="font-semibold text-amber-700 dark:text-amber-400">커밋 안 한 파일 {dirty} · </span>}
-        <span className="text-muted-foreground">{count}</span></summary>
-      <div className={`mt-2 grid gap-4 ${repos.length && outs.length ? 'md:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]' : ''}`}><Repos id={id} bare /><Outputs id={id} items={outs.map((o, i) => [o, i])} /></div>
-    </details>
-  );
-}
-// 결과물 판 — 런 화면 기본 보기. 큰 단계(runFlow phases) 차례로 한 줄씩 — 머리(✓ 끝 · ● 지금 · ○ 남음 · 건너뜀, 걸린 시간), 그 단계가 만든 산출물 중
-// 판에 올린 것(board — 흐름도 · ERD · 가이드 · 기획 · 계획)은 미리 보기 카드, 나머지는 줄마다 「그 밖 산출물」 에 접는다. 도는 런 · 끝난 런이 같은 꼴이라
-// 같은 것은 늘 같은 자리에 있다(2026-11-11 정함 — 진행 중 · 끝을 같은 꼴로). 갈래가 갈리는 곳은 갈래마다 칸을 나란히(columns — 같은 차례끼리 한 줄), 모두 건너뛴 갈래는 아래 한 줄로.
-// 스크롤이 길어 지금 단계와 그 바로 앞만 펼치고(foldOf), 그보다 앞 끝난 단계는 맨 위 「끝난 단계 n개」 덱에, 나머지 줄은 이름 칩으로 접는다(같은 날 — 시안 5차 L)
-function Board({ r }: { r: Run }) {
-  const q = useOutputs(r.id), [view, setView] = useState<{ i: number; band: boolean } | null>(null), [fold, setFold] = useFold(r.id);
-  const outs = q.data ?? [], ps = useMemo(() => phases(r.steps).filter(p => p.keys.length), [r.steps]), cols = useMemo(() => columns(ps), [ps]);
-  const at = stageOf(ps, outs.map(o => o.node)), cut = dropShared(ps.map(p => p.name));
-  // 답 기다리는 노드와 바로 앞 노드가 만든 것 — 그 카드에 「답하기 전에 볼 것」
-  const blocked = r.steps.filter(s => r.nodes[s.key].state === 'blocked'), ask = new Set(outs.flatMap((o, i) => o.node && blocked.some(s => [s.key, ...s.deps].includes(o.node!)) ? [i] : []));
-  const stOf = (p: Phase) => phaseSt(r, p), idle = (p: Phase) => idleOf(r, p);
-  const { open: open0, deck } = foldOf(cols, p => stOf(p) === 'live', idle);
-  const isOpen = (p: Phase) => fold.rows[p.id] ?? open0.has(p.id);
-  // 덱에 넣는 것 — 덱 칸 중 돈 단계(건너뜀 · 아직 안 돈 단계는 덱 아래 한 줄로)
-  const shut = (p: Phase) => !idle(p) && stOf(p) !== 'wait', deckPs = cols.slice(0, deck).flatMap(c => c.kind === 'box' ? [c.phase] : c.rows.flatMap(x => x.phases)).filter(shut);
-  const row = (p: Phase) => <Stage key={p.id} r={r} p={p} name={cut(p.name)} items={(at.get(p.id) ?? []).map(i => [outs[i], i])} ask={ask} open={(i, band) => setView({ i, band })}
-    folded={!isOpen(p)} flip={() => setFold({ ...fold, rows: { ...fold.rows, [p.id]: !isOpen(p) } })} />;
-  // 칸들을 그린다 — pick 에 드는 단계만
-  const lay = (cs: Col[], pick: (p: Phase) => boolean) => cs.map((c, n) => {
-    if (c.kind === 'box') return pick(c.phase) ? row(c.phase) : null;
-    const rows = c.rows.map(x => ({ ...x, phases: x.phases.filter(pick) })).filter(x => x.phases.length);
-    const on = rows.filter(x => !x.phases.every(idle)), off = rows.filter(x => x.phases.every(idle));
-    return (
-      <Fragment key={n}>
-        {/* 넓은 화면은 같은 차례 단계끼리 한 줄 — 높이가 같아 지금 줄끼리 나란히 붙는다(갈래마다 따로 쌓으니 엇갈렸다). 좁은 화면은 갈래마다 차례로 */}
-        {on.length > 0 && (
-          <div style={{ '--n': on.length } as CSSProperties} className="grid gap-2 lg:grid-cols-[repeat(var(--n),minmax(0,1fr))]">
-            {on.flatMap((x, c) => x.phases.map((p, i) => (
-              <div key={p.id} style={{ '--c': c + 1, '--r': i + 1 } as CSSProperties} className="grid min-w-0 lg:[grid-column:var(--c)] lg:[grid-row:var(--r)]">{row(p)}</div>
-            )))}
-          </div>
-        )}
-        {off.flatMap(x => x.phases).map(row)}
-      </Fragment>
-    );
-  });
-  if (!ps.length) return <Empty>노드가 없는 런이다.</Empty>;
-  const some = ps.some(p => !isOpen(p)) || (deckPs.length > 0 && !fold.deck);
-  return (
-    <div className="space-y-2">
-      <p className="flex justify-end">
-        <button type="button" onClick={() => setFold({ deck: some, rows: Object.fromEntries(ps.map(p => [p.id, some])) })} className="text-xs text-muted-foreground hover:text-foreground">{some ? '모두 펼치기' : '모두 접기'}</button>
-      </p>
-      {deckPs.length > 0 && (
-        <section className="rounded-xl border bg-card px-4 py-2.5" aria-label="끝난 단계">
-          <button type="button" aria-expanded={!!fold.deck} onClick={() => setFold({ ...fold, deck: !fold.deck })} className="flex w-full flex-wrap items-baseline gap-x-2 text-left text-sm">
-            <span className="w-3 text-xs text-muted-foreground">{fold.deck ? '▾' : '▸'}</span><span className="font-semibold">끝난 단계 {deckPs.length}개</span>
-            <span className="text-xs text-muted-foreground">{deckPs.map(p => cut(p.name)).join(' · ')}</span>
-          </button>
-          {fold.deck && <div className="mt-2 space-y-2">{lay(cols.slice(0, deck), shut)}</div>}
-        </section>
-      )}
-      {lay(cols.slice(0, deck), p => !shut(p))}
-      {lay(cols.slice(deck), () => true)}
-      {view && <OutputSheet id={r.id} i={view.i} band0={view.band} onClose={() => setView(null)} />}
-    </div>
-  );
-}
-// 결과물 판 펼침 — 런마다 이 브라우저에 기억(덱 · 줄마다). 처음 값(foldOf)에서 사람이 바꾼 것만 적는다
-type Fold = { deck?: boolean; rows: Record<string, boolean> };
-function useFold(id: number): [Fold, (f: Fold) => void] {
-  const key = `edith.runs.fold.${id}`;
-  const [f, setF] = useState<Fold>(() => { try { return { rows: {}, ...JSON.parse(localStorage.getItem(key) ?? '{}') }; } catch { return { rows: {} }; } });
-  return [f, n => { setF(n); try { localStorage.setItem(key, JSON.stringify(n)); } catch { /* 저장 안 됨 */ } }];
-}
-// 큰 단계 한 줄 — 남은 · 건너뛴 단계는 이름만 흐리게. 지금 단계는 지금 노드마다 한 줄(NowLine), 답 기다림 · 확인 필요면 주황.
-// 접힌 줄(folded)은 머리 + 판 카드 이름 칩(누르면 바로 보기 창) · 「+그 밖 n」 — 머리를 누르면 펼치고 접는다
-const LIVE: NodeState[] = ['running', 'sending', 'blocked', 'check'];
-// 단계 상태 — 고치는 노드(fixOnly — 단계 노드 수엔 안 든다)가 돌아도 지금, 도는 런에서 노드 사이(몇은 끝 · 몇은 대기)도 지금
-// (고치는 노드가 도는 구현 단계가 「일부 끝」 으로 보여 덱에 들어갔다)
-const phaseSt = (r: Run, p: Phase): Status => {
-  if (p.groups.some(g => g.keys.some(k => LIVE.includes(r.nodes[k].state)))) return 'live';
-  const st = statusOf(p.keys.map(k => r.nodes[k].state));
-  return st === 'part' && r.state === 'running' ? 'live' : st;
-};
-// 건너뛴 단계 — 노드를 다 건너뛰었거나, 스킬 노드를 다 건너뛰었다(「앱 없으면 건너뜀」 같은 명령 노드만 돈 갈래)
-const idleOf = (r: Run, p: Phase) => {
-  const sk = r.steps.filter(x => p.keys.includes(x.key) && x.kind === 'skill');
-  return p.keys.every(k => r.nodes[k].state === 'skipped') || (sk.length > 0 && sk.every(x => r.nodes[x.key].state === 'skipped'));
-};
-function Stage({ r, p, name, items, ask, open, folded, flip }: {
-  r: Run; p: Phase; name: string; items: [OutputItem, number][]; ask: Set<number>; open: (i: number, band: boolean) => void; folded: boolean; flip: () => void;
-}) {
-  const all = p.groups.flatMap(g => g.keys), s = phaseSt(r, p), now = r.steps.filter(x => all.includes(x.key) && LIVE.includes(r.nodes[x.key].state));
-  // 갈래 이름은 단계 이름에 없을 때만 앞에(「BE 계획」 에 be 는 군더더기) — 단계 줄(Phases)과 같게
-  const label = <>{p.track && !name.toLowerCase().includes(p.track.toLowerCase()) && <span className="mr-1.5 font-mono text-xs opacity-75">{p.track}</span>}{name}</>;
-  if (idleOf(r, p)) return <p className="px-3 text-sm text-muted-foreground/70">건너뜀 · {label}</p>;
-  if (s === 'wait' && !items.length) return <p className="px-3 text-sm text-muted-foreground">○ 남음 · {label}</p>;
-  // 걸린 시간 — 이 단계 노드 기록마다 일한 시간을 더한 것(처음 · 끝 사이로 재면 되돌림으로 다음 날 다시 돈 사이까지 든다), 도는 노드는 지금까지.
-  // 사람을 기다린 시간(답 기다림 · 사람을 기다리는 명령 노드)은 뺀다
-  const es = (r.timeline ?? []).filter(e => e.kind === 'node' && all.includes(e.keys[0]) && !r.steps.find(x => x.key === e.keys[0])?.humanWait);
-  const took = es.reduce((a, e) => a + (e.tone === 'now' ? Date.now() - e.t - (e.human ?? 0) : e.work ?? 0), 0), warn = now.some(x => r.nodes[x.key].state === 'blocked' || r.nodes[x.key].state === 'check');
-  const cards = items.filter(([o]) => o.board), gs = groupOutputs(items.filter(([o]) => !o.board));
-  const rest = gs.flatMap(g => g.items), folds = gs.flatMap(g => g.folds), n = rest.length + folds.reduce((a, f) => a + f.items.length, 0);
-  const head = s === 'done' ? <span className="text-emerald-700 dark:text-emerald-400">✓ 끝</span>
-    : s === 'live' ? <span className={warn ? 'text-amber-700 dark:text-amber-300' : 'text-sky-700 dark:text-sky-300'}>● 지금</span>
-    : <span className="text-muted-foreground">{s === 'part' ? '◐ 여기까지' : '○ 남음'}</span>;
-  return (
-    <section className={`space-y-2 rounded-xl border bg-card px-4 py-3 ${s === 'live' ? (warn ? 'border-amber-500/70 bg-amber-500/5' : 'border-sky-500/60 bg-sky-500/5') : ''}`} aria-label={p.name}>
-      <button type="button" onClick={flip} aria-expanded={!folded} className="flex w-full items-baseline gap-2 text-left text-sm font-semibold">
-        <span className="w-3 text-xs font-normal text-muted-foreground">{folded ? '▸' : '▾'}</span>{head}<span>{label}</span>
-        {es.length > 0 && <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">{dur(took)}{s === 'live' ? '째' : ''}</span>}
-      </button>
-      {folded ? cards.length + n > 0 && (
-        // 칩 이름은 「 · 」 앞까지(「BE 흐름 1 · 근로자 정보에서 …」 → 「BE 흐름 1」), 전체 이름은 마우스를 올리면
-        <p className="flex flex-wrap gap-1.5">
-          {cards.map(([o, i]) => <button key={i} type="button" title={o.label} onClick={() => open(i, false)}
-            className={`rounded-md border bg-background px-2 py-0.5 text-xs hover:border-primary/60 ${ask.has(i) ? 'border-amber-500' : ''}`}>{o.label.split(' · ')[0]}</button>)}
-          {n > 0 && <button type="button" onClick={flip} className="rounded-md border border-dashed border-input px-2 py-0.5 text-xs text-muted-foreground hover:border-primary/60">+그 밖 {n}</button>}
-        </p>
-      ) : <>
-        {now.map(x => <NowLine key={x.key} r={r} s={x} />)}
-        {cards.length > 0 && <div className="flex flex-wrap gap-2">{cards.map(([o, i]) => <Card key={i} id={r.id} o={o} i={i} ask={ask.has(i)} open={band => open(i, band)} />)}</div>}
-        {n > 0 && <details className="text-sm"><summary className="cursor-pointer text-xs text-muted-foreground">그 밖 산출물 {n}</summary><div className="mt-1.5"><OutputChips id={r.id} items={rest} folds={folds} /></div></details>}
-      </>}
-    </section>
-  );
-}
-// 지금 노드 한 줄 — 몇 분째와 Claude 마지막 말(오른쪽 런 pane 대화의 마지막 글 — 타임라인 지금 카드와 같은 것), 답 기다림 · 확인 필요는 그 까닭
-type ChatItem = { kind: string; text: string };
-function NowLine({ r, s }: { r: Run; s: Step }) {
-  const n = r.nodes[s.key], pane = s.track ? r.panes?.[s.track]?.pane : r.pane, live = n.state === 'running' && s.kind === 'skill' && !!pane;
-  const chat = useQuery({ queryKey: ['chat', pane], queryFn: () => get<{ items: ChatItem[] }>(`/api/herdr/panes/${pane}/chat`), enabled: live, refetchInterval: 3000 });
-  const t = (r.timeline ?? []).findLast(e => e.kind === 'node' && e.keys[0] === s.key)?.t;
-  const said = n.state === 'blocked' ? '답을 기다린다 — 오른쪽 런 pane 의 질문 창' : n.state === 'check' ? n.reason ?? n.summary ?? '확인이 필요하다 — 「이어서」 · 「건너뛰기」'
-    : live ? chat.data?.items.findLast(x => x.kind === 'text')?.text : undefined;
-  return (
-    <div className="text-sm">
-      <p className="flex items-baseline gap-2"><span className="font-semibold">{s.kind === 'command' ? `$ ${s.title}` : s.title}</span>
-        {s.track && <span className="rounded-md bg-violet-500/12 px-1.5 font-mono text-[0.6875rem] font-semibold text-violet-700 dark:text-violet-300">{s.track}</span>}
-        {t && <span className="ml-auto text-xs text-muted-foreground tabular-nums">{dur(Date.now() - t)}째</span>}</p>
-      {said && <p className={`mt-1 line-clamp-2 ${n.state === 'running' ? 'text-foreground/85' : 'text-amber-800 dark:text-amber-300'}`}>{said}</p>}
-    </div>
-  );
-}
-// 판의 카드 하나 — 위는 미리 보기(svg 는 그림, html 은 줄인 화면, 글은 앞부분), 아래는 묶음 · 이름 · 설명(엔진이 적은 마지막 재생 결과 같은 것). 주소는 새 탭
-// ask — 답 기다리는 노드(또는 바로 앞 노드)가 만든 것: 「답하기 전에 볼 것」
-function Card({ id, o, i, ask, open }: { id: number; o: OutputItem; i: number; ask?: boolean; open: (band: boolean) => void }) {
-  const one = useOutput(id, i, !!o.path && !o.error), t = one.data, act = t?.act;
-  const head = <>{o.group && <span className="block text-xs text-muted-foreground">{o.group}</span>}<span className="block font-semibold">{o.label}</span></>;
-  if (o.url) return (
-    <a href={o.url} target="_blank" rel="noreferrer" className="flex w-full flex-col justify-end gap-1 rounded-xl border bg-card p-4 text-sm hover:border-primary/60 sm:w-60">
-      {head}<span className="truncate text-xs text-primary">{o.url.replace(/^https?:\/\//, '')} ↗</span>
-    </a>
-  );
-  const pic = t && (/\.svg$/i.test(t.path) ? <img src={svgSrc(t.text)} alt="" className="size-full object-contain p-2" />
-    // 줄인 화면 — 네 배 크기로 그려 4분의 1 로. 누르기 · 탭 이동은 카드가 받는다
-    : /\.html?$/i.test(t.path) ? <iframe sandbox="" srcDoc={frameDoc(t.text)} title="" tabIndex={-1} aria-hidden className="pointer-events-none absolute top-0 left-0 h-[400%] w-[400%] origin-top-left scale-25 border-0" />
-    : /\.(md|markdown)$/i.test(t.path) ? <div className="pointer-events-none px-3 py-2 text-xs [&_h1]:text-sm [&_h2]:text-sm"><Md text={t.text.slice(0, 1500)} /></div>
-    : <pre className="px-3 py-2 text-xs whitespace-pre-wrap text-muted-foreground">{t.text.slice(0, 600)}</pre>);
-  return (
-    <div className={`flex w-full flex-col overflow-hidden rounded-xl border bg-card text-sm hover:border-primary/60 sm:w-60 ${ask ? 'border-amber-500 ring-4 ring-amber-500/15' : ''}`}>
-      {ask && <span className="bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300">답하기 전에 볼 것</span>}
-      <button type="button" disabled={!!o.error} onClick={() => open(false)} title={o.path} className="flex flex-1 flex-col text-left disabled:opacity-60">
-        <span className="relative block h-32 overflow-hidden border-b bg-white text-foreground">
-          {pic ?? <span className="block p-3 text-xs text-muted-foreground">{o.error ?? (one.error ? (one.error as Error).message : '읽는 중…')}</span>}
-        </span>
-        <span className="block px-3 pt-2 pb-0.5">{head}</span>
-        {/* 설명이 파일 이름뿐이면 빼고(이름은 마우스를 올리면) — 마지막 재생 결과 같은 것만 */}
-        {o.note && !o.path?.endsWith(o.note) && <span className="block px-3 text-xs text-muted-foreground">{o.note}</span>}
-      </button>
-      {act && <Button size="sm" className="mx-3 mt-2 h-7 self-start text-xs" title={act.hint} onClick={() => open(true)}>▶ {act.label}</Button>}
-      <span className="pb-2.5" />
+    <div className={gs.length > 1 ? 'grid gap-x-4 gap-y-2.5 sm:grid-cols-2' : ''}>
+      {gs.map(g => (
+        <div key={g.name} className="min-w-0 space-y-1">
+          {g.name && <p className="text-[0.6875rem] font-semibold text-muted-foreground">{g.name} {groupSize(g)}</p>}
+          <OutputChips id={id} items={g.items} folds={g.folds} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -1098,17 +1151,17 @@ function OutputSheet({ id, i, label, band0 = false, onClose }: { id: number; i: 
   );
 }
 
-// 노드 자세히 — 결과 요약 · 사유, 명령 · 출력, 보낸 글, 「이 노드부터 다시」 · 「건너뛰기」(타임라인 줄 아래 · 캔버스 아래)
-function NodeDetail({ r, s, busy, armed, arm, act, bare }: {
-  r: Run; s: Step; busy: boolean; armed: string; arm: (k: string) => void; act: (what: 'skip' | 'rewind', key: string) => Promise<void>; bare?: boolean;
+// 노드 자세히 — 결과 요약 · 사유, 명령 · 출력, 보낸 글, 「이 노드부터 다시」 · 「건너뛰기」(단계 화면 노드 줄 아래 · 그림 아래 · 분석 노드 줄 아래)
+function NodeDetail({ r, s, busy, armed, arm, act }: {
+  r: Run; s: Step; busy: boolean; armed: string; arm: (k: string) => void; act: (what: 'skip' | 'rewind', key: string) => Promise<void>;
 }) {
   const n = r.nodes[s.key], d = r.detail[s.key];
   const made = (useOutputs(r.id).data ?? []).map((o, i): [OutputItem, number] => [o, i]).filter(([o]) => o.node === s.key);
   return (
     <div className="space-y-2.5 rounded-xl border bg-card p-3.5">
       <div className="flex flex-wrap items-center gap-2">
-        {!bare && <span className="text-sm font-semibold">{s.title}</span>}
-        <span className="text-xs text-muted-foreground">{bare ? '' : `${place(s)}${s.track ? ` · 갈래 ${s.track}` : ''} · `}{s.kind === 'command' ? '명령' : '스킬'} · {NODE[n.state][0]} · 시도 {n.attempt}{n.fails ? ` · 고침 ${n.fails}` : ''} · 키 <span className="font-mono">{s.key}</span></span>
+        <span className="text-sm font-semibold">{s.title}</span>
+        <span className="text-xs text-muted-foreground">{place(s)}{s.track ? ` · 갈래 ${s.track}` : ''} · {s.kind === 'command' ? '명령' : '스킬'} · {NODE[n.state][0]} · 시도 {n.attempt}{n.fails ? ` · 고침 ${n.fails}` : ''} · 키 <span className="font-mono">{s.key}</span></span>
         <span className="ml-auto flex gap-1.5">
           {/* 이 노드와 화살표로 뒤에 이어진 노드를 처음으로 — 작업 문서는 그대로. 두 번 눌러 한다 */}
           {n.state !== 'wait' && !s.fixOnly && r.state !== 'dropped' && (
@@ -1121,8 +1174,8 @@ function NodeDetail({ r, s, busy, armed, arm, act, bare }: {
           )}
         </span>
       </div>
-      {!bare && n.summary && <p className="text-sm whitespace-pre-wrap">{n.summary}</p>}
-      {!bare && n.reason && n.reason !== n.summary && <p className="text-sm whitespace-pre-wrap text-amber-700 dark:text-amber-400">{n.reason}</p>}
+      {n.summary && <p className="text-sm whitespace-pre-wrap">{n.summary}</p>}
+      {n.reason && n.reason !== n.summary && <p className="text-sm whitespace-pre-wrap text-amber-700 dark:text-amber-400">{n.reason}</p>}
       {made.length > 0 && <div className="flex flex-wrap items-center gap-1.5"><span className="text-xs text-muted-foreground">이 노드가 만든 것</span><OutputChips id={r.id} items={made} /></div>}
       {s.kind === 'command' && <p className="font-mono text-xs"><span className="text-muted-foreground">$ </span>{s.command}</p>}
       {s.kind === 'command' && d?.output !== undefined && <pre className="code-panel max-h-80 whitespace-pre-wrap">{d.output || '(출력 없음)'}</pre>}
@@ -1307,6 +1360,7 @@ function Analysis({ id, sel, pick, detail }: { id: number; sel: string | null; p
   ];
   const cols = [...new Set(a.records.flatMap(o => Object.keys(o)))].slice(0, 8), cell = 'px-2 py-1.5 text-right tabular-nums whitespace-nowrap';
   const toggle = (n: string) => setOpen(o => { const s = new Set(o); if (!s.delete(n)) s.add(n); return s; });
+  const folds = [a.flow, a.lanes.length, insideTop(a).length, a.repoPick, (a.across?.runs ?? 0) > 1, a.compare.length > 1, true, cols.length].filter(Boolean).length;   // 아래 「자세히」 안 칸 수
   const tags = (x: StatNode) => [x.state !== 'done' && NODE[x.state as NodeState][0], x.attempts > 1 && `시도 ${x.attempts}`, x.fails > 0 && `고침 ${x.fails}`].filter(Boolean).join(' · ');
   return (
     <div className="space-y-3">
@@ -1374,8 +1428,10 @@ function Analysis({ id, sel, pick, detail }: { id: number; sel: string | null; p
         </ul>
       </section>
 
-      <div className="space-y-2">
-        <p className="text-xs font-semibold text-muted-foreground">자세히</p>
+      {/* 접어 둔 칸들은 「자세히」 하나에 — 펴야 칸 이름이 보인다 */}
+      <details className="rounded-xl border bg-card">
+        <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">자세히 <span className="text-xs font-normal text-muted-foreground">— 흐름 · 갈래 · 노드 표 같은 접어 둔 칸 {folds}개</span></summary>
+        <div className="space-y-2 border-t p-3">
         {a.flow && <Fold title="흐름" hint="런 시간이 일 · 멈춤 · 빈 시간으로 어떻게 나뉘었나, 긴 빈 구간"><Flow a={a} /></Fold>}
         {a.lanes.length > 0 && <Fold title="갈래" hint={`갈래마다 시작 · 끝, 먼저 끝난 갈래가 합치는 노드${a.lanes[0].join ? `(${a.nodes.find(x => x.key === a.lanes[0].join)?.title ?? a.lanes[0].join})` : ''} 앞에서 기다린 시간`}><Lanes a={a} /></Fold>}
         {insideTop(a).length > 0 && <Fold title="노드 안쪽" hint="오래 걸린 노드에서 Claude 가 생각한 시간과 도구가 돈 시간, 대화 수 · 읽은 글"><Inside a={a} /></Fold>}
@@ -1417,7 +1473,8 @@ function Analysis({ id, sel, pick, detail }: { id: number; sel: string | null; p
             </div>
           </Fold>
         )}
-      </div>
+        </div>
+      </details>
     </div>
   );
 }
@@ -1442,8 +1499,8 @@ function useActedToast(r: Run) {
 }
 
 // 런 단추 — 맨 위 엔진 폴더의 actions.json. 단추에 마우스를 올리면 설명(hint, 없으면 돌릴 명령)이 보인다. ask 가 있으면 글을 받아 같이 넘긴다.
-// 지우는 단추(danger)는 빨강으로 맨 끝에 떼어 둔다 — 다른 단추와 헷갈려 누르지 않게
-function Actions({ r }: { r: Run }) {
+// 지우는 단추(danger)는 빨강으로 맨 끝에 떼어 둔다 — 다른 단추와 헷갈려 누르지 않게. skip — 「할 일」 단계 카드에 이미 있는 단추(여기선 뺀다)
+function Actions({ r, skip = [] }: { r: Run; skip?: string[] }) {
   const qc = useQueryClient(), [ask, setAsk] = useState<number | null>(null), [text, setText] = useState(''), [busy, setBusy] = useState(false);
   const go = async (n: number) => {
     setBusy(true);
@@ -1453,18 +1510,19 @@ function Actions({ r }: { r: Run }) {
   };
   const running = runningOf(r), doing = !!running, last = r.acted[0];
   const how = (a: Run['acted'][number]) => `${a.code === null ? '도는 중' : a.code === 0 ? '끝' : `끝 코드 ${a.code}`}${a.note ? ` · ${a.note}` : ''}`;
+  const hide = (a: Run['actions'][number]) => (a.when === 'done' && r.state !== 'done') || skip.includes(a.label);
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 text-xs font-semibold text-muted-foreground" title="엔진이 준 단추 — 마우스를 올리면 무엇을 하는지">런 단추</span>
+      {r.actions.some(a => !hide(a)) && <div className="flex flex-wrap items-center gap-1.5">
+        <span className="mr-1 text-xs font-semibold text-muted-foreground" title="엔진이 준 단추 — 마우스를 올리면 무엇을 하는지">{skip.length ? '그 밖 런 단추' : '런 단추'}</span>
         {/* 지우는 단추 앞 가름 — order-last 끼리는 DOM 차례라 단추보다 먼저 둔다 */}
         {r.actions.some(a => a.danger) && <span className="order-last mx-1 h-4 w-px bg-border" aria-hidden />}
-        {r.actions.map((a, i) => (a.when === 'done' && r.state !== 'done') ? null : (
+        {r.actions.map((a, i) => hide(a) ? null : (
           <Button key={i} size="sm" variant={ask === i || running?.label === a.label ? 'default' : 'outline'} disabled={busy || doing} title={a.hint ?? `$ ${a.command}`} aria-busy={running?.label === a.label || undefined}
             className={`h-7 text-xs ${a.danger ? `order-last ${ask === i ? '' : 'text-destructive hover:text-destructive'}` : ''}`}
             onClick={() => a.ask ? setAsk(ask === i ? null : i) : void go(i)}>{running?.label === a.label ? `${a.label} — 도는 중 · ${secs(running.at)}` : a.label}</Button>
         ))}
-      </div>
+      </div>}
       {ask !== null && (
         <form onSubmit={e => { e.preventDefault(); void go(ask); }} className="flex gap-1.5">
           <input autoFocus value={text} onChange={e => setText(e.target.value)} placeholder={r.actions[ask].ask} aria-label={r.actions[ask].ask}
@@ -1492,10 +1550,14 @@ function Actions({ r }: { r: Run }) {
 }
 
 // 오른쪽 런 pane — 이 런의 Claude. 질문 · 승인은 여기 입력칸으로 답한다.
-// 갈래가 여럿이면 머리줄의 갈래 단추로 pane 을 바꿔 본다.
+// 갈래가 여럿이면 머리줄의 갈래 단추로 pane 을 바꿔 본다. 넓은 화면에서는 왼쪽 가장자리를 끌어(또는 거기서 ← → 키) 폭을 바꾼다(340~760px — 이 브라우저에 기억)
 function RunPane({ panes, fold, setFold }: { panes: { track: string; id: string }[]; fold: boolean; setFold: (v: boolean) => void }) {
   const [pick, setPick] = useState(''), id = (panes.find(x => x.track === pick) ?? panes[0])?.id ?? null;
   const herdr = useHerdr(), p = herdr.data?.panes.find(x => x.id === id);
+  const [w, setW] = useState(() => { try { return Number(localStorage.getItem('edith.runs.paneW')) || 416; } catch { return 416; } });
+  const edge = useRef<number | null>(null);   // 끄는 중이면 칸 오른쪽 끝(px)
+  const resize = (n: number) => setW(Math.min(760, Math.max(340, Math.round(n))));
+  useEffect(() => { try { localStorage.setItem('edith.runs.paneW', String(w)); } catch { /* 저장 안 됨 */ } }, [w]);
   if (fold) return (
     <aside className="flex shrink-0 items-center gap-2 border-t px-2 py-1.5 md:w-11 md:flex-col md:border-t-0 md:border-l md:py-2">
       <button onClick={() => setFold(false)} title="런 pane 펴기" className="rounded-md border bg-card p-1.5 hover:bg-muted"><Icon className="size-4">{CHEVRON_L}</Icon></button>
@@ -1503,7 +1565,13 @@ function RunPane({ panes, fold, setFold }: { panes: { track: string; id: string 
     </aside>
   );
   return (
-    <aside className="flex min-h-[28rem] w-full shrink-0 flex-col gap-2 border-t bg-sidebar p-2 md:min-h-0 md:w-[26rem] md:border-t-0 md:border-l">
+    <aside style={{ '--pane-w': `${w}px` } as CSSProperties} className="relative flex min-h-[28rem] w-full shrink-0 flex-col gap-2 border-t bg-sidebar p-2 md:min-h-0 md:w-(--pane-w) md:border-t-0 md:border-l">
+      <div role="separator" aria-orientation="vertical" aria-label="런 pane 폭 — 끌거나 ← → 키" aria-valuemin={340} aria-valuemax={760} aria-valuenow={w} tabIndex={0}
+        className="absolute inset-y-0 -left-1 z-10 hidden w-2 cursor-col-resize touch-none hover:bg-primary/30 focus-visible:bg-primary/30 focus-visible:outline-none md:block"
+        onPointerDown={e => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); edge.current = e.currentTarget.parentElement!.getBoundingClientRect().right; }}
+        onPointerMove={e => { if (edge.current !== null) resize(edge.current - e.clientX); }}
+        onLostPointerCapture={() => { edge.current = null; }}
+        onKeyDown={e => { const d = e.key === 'ArrowLeft' ? 24 : e.key === 'ArrowRight' ? -24 : 0; if (d) { e.preventDefault(); resize(w + d); } }} />
       <div className="flex items-center gap-2 px-1">
         <Kind agent={p?.agent ?? 'claude'} /><span className="text-sm font-semibold">런 pane</span>
         {p?.push ? <PushTag branch={p.push} /> : p?.status && STATUS[p.status] && <Tag v={p.status}>{STATUS[p.status]}</Tag>}

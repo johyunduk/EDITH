@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from './ui.tsx';
 import { openMenu } from './Menu.tsx';
 import { toast } from './copy.ts';
-import { DOT, DRAG_PANE, DRAG_WS, Kind, PUSH_TONE, REMOTE, STATUS, WARN, carrying, paneText, useMove, usePaneMenu, useTabMenu, useWorkspaceMenu } from './herdrUi.tsx';
+import { BEHIND, DOT, DRAG_PANE, DRAG_WS, Kind, PUSH_TONE, REMOTE, STATUS, Satellite, WARN, carrying, paneText, useMove, usePaneMenu, useTabMenu, useWorkspaceMenu } from './herdrUi.tsx';
 import { AskCard, AskLine, isAgent, useHoverCard } from './Asks.tsx';
 import { groupInOrder, shortName, urgentOf } from './wsGroups.ts';
 
@@ -22,12 +22,14 @@ export function Legend({ data }: { data: HerdrView }) {
     <div className="m-1.5 mt-0 shrink-0 border-t px-2.5 pt-2 pb-1" onMouseLeave={() => setAt(null)}
       onKeyDown={e => { if (e.key === 'Escape') setAt(null); }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setAt(null); }}>
       <div className="mb-0.5 text-[0.6875rem] font-semibold text-muted-foreground">상태 표시</div>
-      {(['working', 'blocked', 'done'] as const).map(s => {
-        const n = data.panes.filter(p => p.status === s).length;
+      {(['working', 'blocked', 'done', 'behind'] as const).map(s => {
+        const n = data.panes.filter(p => inState(p, s)).length;
+        if (s === 'behind' && !n) return null;
         return (
           <div key={s} tabIndex={n ? 0 : undefined} onMouseEnter={n ? show(s) : () => setAt(null)} onFocus={n ? show(s) : undefined}
             className={`-mx-1 flex h-6 items-center gap-2 rounded px-1 text-[0.8125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${at?.s === s ? 'bg-muted/70' : ''}`}>
-            <span className={`size-2.5 rounded-full ${DOT[s]}`} />{STATUS[s]}<span className="ml-auto text-muted-foreground tabular-nums">{n}</span>
+            {s === 'behind' ? <span className="relative size-2.5 rounded-full bg-muted-foreground/25"><Satellite /></span> : <span className={`size-2.5 rounded-full ${DOT[s]}`} />}
+            {s === 'behind' ? BEHIND : STATUS[s]}<span className="ml-auto text-muted-foreground tabular-nums">{n}</span>
           </div>
         );
       })}
@@ -36,6 +38,9 @@ export function Legend({ data }: { data: HerdrView }) {
     </div>
   );
 }
+
+// 그 상태의 pane 인가 — 「behind」 는 뒤에서 일이 도는 pane(herdr 상태와 따로 겹친다)
+const inState = (p: HPane, s: string) => s === 'behind' ? !!p.behind : p.status === s;
 
 // 승인 대기 중 main · master 푸시를 묻는 pane 수(HPane.push) — 있을 때만 빨간 한 줄
 function PushCount({ panes }: { panes: HPane[] }) {
@@ -51,7 +56,7 @@ function PushCount({ panes }: { panes: HPane[] }) {
 // 상태 목록 — 사이드바 트리 순서대로 맨 위 워크스페이스마다 묶고, 각 줄은 pane 이름 + 그 아래 「하위 워크트리 · 탭」(탭은 둘 이상일 때만 — 트리와 같게)
 function StatusList({ data, s, style, onPick }: { data: HerdrView; s: string; style: React.CSSProperties; onPick: () => void }) {
   const wss = [...data.workspaces].sort((a, b) => a.number - b.number), childOf = parentOf(wss);
-  const rows = data.panes.filter(p => p.status === s).flatMap(p => {
+  const rows = data.panes.filter(p => inState(p, s)).flatMap(p => {
     const w = wss.find(x => x.workspace_id === p.workspace);
     return w ? [{ p, w, top: childOf(w) ?? w }] : [];
   });
@@ -299,6 +304,12 @@ function Node({ w, name, data, sel, depth, children }: { w: HWorkspace; name?: s
         <span title={name && w.label} className={`truncate ${mine ? 'font-semibold text-foreground' : 'font-medium text-foreground/90'}`}>{name ?? w.label}</span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
           {w.agent_status && w.agent_status !== 'idle' && STATUS[w.agent_status] && <State v={w.agent_status} push={panes.find(p => p.push)?.push} />}
+          {/* 뒤에서 도는 pane 수 — 회색 점 + 위성 점 */}
+          {panes.some(p => p.behind) && (
+            <span title={BEHIND} className="flex items-center gap-1 text-[0.6875rem] font-medium text-sky-600 dark:text-sky-400">
+              <span className="relative size-1.5 rounded-full bg-muted-foreground/25"><Satellite /></span>뒤에서 {panes.filter(p => p.behind).length}
+            </span>
+          )}
           {kids > 0 && <span className="min-w-4 rounded-full bg-muted px-1 text-center text-[0.625rem] leading-4 text-muted-foreground tabular-nums">{kids}</span>}
         </span>
       </summary>
@@ -341,7 +352,7 @@ function PaneRow({ p, on, depth, text }: { p: HPane; on: boolean; depth: number;
       onMouseEnter={agent ? card.enter : undefined} onMouseLeave={card.leave}
       onContextMenu={e => openMenu(e, menu(p))}
       className={`mx-1 flex h-8 items-center gap-2 rounded-lg border pr-2 text-xs ${depth ? 'ml-5 pl-2' : 'ml-4 pl-2'} ${on ? 'border-primary/70 bg-accent font-medium text-accent-foreground shadow-sm' : 'border-transparent hover:bg-muted/70'}`}>
-      <span className={`size-2 shrink-0 rounded-full ${p.push ? 'bg-rose-500' : DOT[p.status ?? ''] ?? 'bg-muted-foreground/25'} ${p.status === 'working' || p.status === 'blocked' ? 'animate-pulse' : ''}`} />
+      <span title={p.behind ? BEHIND : undefined} className={`relative size-2 shrink-0 rounded-full ${p.push ? 'bg-rose-500' : DOT[p.status ?? ''] ?? 'bg-muted-foreground/25'} ${p.status === 'working' || p.status === 'blocked' ? 'animate-pulse' : ''}`}>{p.behind && <Satellite />}</span>
       <Kind agent={p.agent} />
       <span className={`truncate ${p.agent || on ? '' : 'text-muted-foreground'}`}>{text}</span>
       {p.status === 'blocked' && (p.push

@@ -1,4 +1,4 @@
-// 런 흐름(런 화면 「캔버스」)의 자리 — 런이 펼친 노드 한 줄(runner.ts flatten)을 큰 단계 상자와 갈래 줄로 묶는다.
+// 런 흐름(런 화면 「그림」 · 레일 「단계」)의 자리 — 런이 펼친 노드 한 줄(runner.ts flatten)을 큰 단계 상자와 갈래 줄로 묶는다.
 // 큰 단계 = 맨 위 엔진에 놓인 체인 · 엔진(펼친 상자 맨 바깥) 하나. 엔진 상자 안은 그 아래 체인(둘째 상자)마다 소제목으로 나눈다.
 // 같은 갈래(track)의 큰 단계가 이어지면 갈래마다 줄 하나로 묶어 위아래로 세운다(갈림 · 합침은 그 앞뒤). 고치는 노드는 상자에 넣되 세지 않는다.
 // React 없이 — src/runFlow.test.ts 가 확인한다.
@@ -24,27 +24,6 @@ export function phases(steps: FlowStep[]): Phase[] {
     if (last?.name === g) last.keys.push(s.key); else p.groups.push({ name: g, keys: [s.key] });
   }
   return [...m.values()];
-}
-
-// 산출물마다 큰 단계 — 엔진이 적은 「만든 노드」(edith-outputs.json node)가 든 단계(고치는 노드도). 노드가 없거나 모르는 노드면 첫 단계에
-// shortcut: 만든 노드를 안 적는 엔진은 산출물이 모두 첫 단계 줄에 모인다 — 그런 엔진이 생기면 파일 시각 · 노드 기록 시각으로 맞춘다
-export function stageOf(ps: Phase[], nodes: (string | undefined)[]): Map<string, number[]> {
-  const m = new Map(ps.map(p => [p.id, [] as number[]]));
-  nodes.forEach((k, i) => { const p = (k && ps.find(x => x.groups.some(g => g.keys.includes(k)))) || ps[0]; if (p) m.get(p.id)!.push(i); });
-  return m;
-}
-
-// 결과물 판 처음 펼침 — 지금 단계 + 그 바로 앞 단계(갈래 안이면 그 갈래의 앞, 갈래 첫 단계면 앞 칸 — 앞 칸이 갈래 묶음이면 갈래마다 마지막 것).
-// deck = 그보다 앞 칸 수(「끝난 단계 n개」 덱에 접는다). 지금이 없으면(끝난 런 · 아직 안 돈 런) 모든 칸
-export function foldOf(cols: Col[], live: (p: Phase) => boolean, idle: (p: Phase) => boolean): { open: Set<string>; deck: number } {
-  const open = new Set<string>();
-  const before = (n: number): Phase[] => { const c = cols[n - 1]; return !c ? [] : c.kind === 'box' ? [c.phase] : c.rows.flatMap(x => x.phases.filter(p => !idle(p)).slice(-1)); };
-  cols.forEach((c, n) => {
-    if (c.kind === 'box') { if (live(c.phase)) [c.phase, ...before(n)].forEach(p => open.add(p.id)); return; }
-    for (const x of c.rows) x.phases.forEach((p, i) => { if (live(p)) [p, ...(i ? [x.phases[i - 1]] : before(n))].forEach(q => open.add(q.id)); });
-  });
-  const first = cols.findIndex(c => (c.kind === 'box' ? [c.phase] : c.rows.flatMap(x => x.phases)).some(p => open.has(p.id)));
-  return { open, deck: first < 0 ? cols.length : first };
 }
 
 // 갈래가 있는 큰 단계는 바로 앞 칸이 갈래 묶음이면 거기에(그 갈래 줄 끝에), 아니면 새 묶음을 연다
@@ -78,20 +57,30 @@ export const dur = (ms: number) => { const s = Math.round(ms / 1000); return s <
 // 타임라인 줄에서 사람을 기다린 시간 — 답 기다림(human)과 사람을 기다리는 명령 노드(humanWait)가 돈 시간. 화면엔 따로 안 보이고 걸린 시간에서 뺀다(서버 기록 · 분석은 그대로)
 export const waitOf = (e: { work?: number; human?: number }, s?: { humanWait?: boolean }) => (e.human ?? 0) + (s?.humanWait ? e.work ?? 0 : 0);
 
-// 타임라인 체인 카드(RunTimeline.tsx) — 체인 = 노드가 든 체인(group, 맨 위 엔진에 바로 놓인 노드는 혼자 한 체인).
-// 지금: 도는 · 확인 필요 노드(nowKeys)가 있거나, 시작했는데 다 끝나지 않았다. 끝: 다 끝남 · 건너뜀(마지막으로 끝난 차례). 남음: 아무것도 시작 안 함(끝난 런은 없음)
-// 고치는 노드는 돌았을 때만 그 체인에 든다
-type ChainStep = { key: string; group: string; fixOnly?: boolean };
-export function chainView(steps: ChainStep[], node: (k: string) => { state: string; attempt: number }, endAt: (k: string) => number, nowKeys: string[], over: boolean) {
-  const group = new Map(steps.map(s => [s.key, s.group])), of = (k: string) => group.get(k) || k;
-  const ids = [...new Set(steps.filter(s => !s.fixOnly).map(s => of(s.key)))];
-  const keys = (c: string) => steps.filter(s => of(s.key) === c && (!s.fixOnly || node(s.key).attempt > 0)).map(s => s.key);
-  const started = (c: string) => keys(c).some(k => node(k).state !== 'wait');
-  const settled = (c: string) => keys(c).every(k => node(k).state === 'done' || node(k).state === 'skipped');
-  const now = ids.filter(c => nowKeys.some(k => of(k) === c) || (started(c) && !settled(c)));
-  const end = (c: string) => Math.max(0, ...keys(c).map(endAt));
-  const done = ids.filter(c => !now.includes(c) && started(c) && settled(c)).sort((a, b) => end(a) - end(b));
-  return { of, keys, now, done, ahead: over ? [] : ids.filter(c => !now.includes(c) && !started(c)) };
+// 런 화면 레일이 처음 가리키는 단계 — 지금 단계, 없으면 마지막으로 끝난 단계(건너뛴 것 빼고), 그것도 없으면 첫 단계
+export const homePhase = (ps: Phase[], st: (p: Phase) => Status, idle: (p: Phase) => boolean) =>
+  (ps.find(p => st(p) === 'live') ?? ps.findLast(p => !idle(p) && st(p) === 'done') ?? ps[0])?.id;
+
+// 단계가 처음 시작한 때와 걸린 시간 — 노드 시도마다 일한 시간을 더한 것(처음 · 끝 사이로 재면 되돌림으로 다음 날 다시 돈 사이까지 든다), 도는 시도는 지금까지.
+// keys 는 셀 노드(사람을 기다리는 명령 노드는 부르는 쪽이 뺀다), 답 기다림(human)도 뺀다. 시도가 없으면 undefined
+type Tried = { kind: string; t: number; keys: string[]; tone?: string; work?: number; human?: number };
+export function phaseTime(es: Tried[], keys: string[], now: number) {
+  const own = es.filter(e => e.kind === 'node' && keys.includes(e.keys[0]));
+  if (!own.length) return undefined;
+  return { start: Math.min(...own.map(e => e.t)), took: own.reduce((a, e) => a + (e.tone === 'now' ? now - e.t - (e.human ?? 0) : e.work ?? 0), 0) };
+}
+
+// 산출물 칸 — 줄로 보일 것(엔진이 판에 올렸거나 끝난 런 요약이 고른 것)과 「그 밖」(차례 번호). 고른 것이 없으면 모두 줄로
+export function mainOutputs(outs: { label: string; board?: boolean }[], picked: string[] = []) {
+  const main: number[] = [], rest: number[] = [];
+  outs.forEach((o, i) => (o.board || picked.includes(o.label) ? main : rest).push(i));
+  return main.length ? { main, rest } : { main: rest, rest: [] };
+}
+
+// 확인할 것 — 묶음 차례대로 앞에서 n개 항목만(다 찬 뒤의 묶음은 뺀다)
+export function firstChecks<T extends { items: string[] }>(gs: T[], n: number): T[] {
+  let left = n;
+  return gs.flatMap(g => { if (left <= 0) return []; const items = g.items.slice(0, left); left -= items.length; return [{ ...g, items }]; });
 }
 
 // 런 입력의 노션 주소(노션 기획 · 이슈 페이지로 시작한 런) — 첫 것만. 글 속 괄호 · 낫표 · 끝 문장부호는 주소에서 뺀다

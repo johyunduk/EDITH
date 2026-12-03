@@ -226,6 +226,18 @@ export async function withPush<T extends { panes: { id: string; agent: string | 
   }));
   return { ...s, panes: s.panes.map(p => { const push = pushes.get(p.id)?.push; return push ? { ...p, push } : p; }) };
 }
+// 대기 · 끝남인 Claude pane 중 뒤에서 일이 도는 것은 behind — 사이드바 · 탭이 위성 점으로 본다(작업 중이면 점이 이미 켜져 있다).
+// 화면 목록은 2초마다 오니 3초 안에 읽은 것은 다시 쓴다(withPush 와 같게)
+const behinds = new Map<string, { at: number; on: boolean }>();
+export async function withBehind<T extends { panes: { id: string; agent: string | null; status: string | null }[] }>(s: T) {
+  const idle = s.panes.filter(p => p.agent === 'claude' && (p.status === 'idle' || p.status === 'done')), now = Date.now();
+  for (const id of behinds.keys()) if (!idle.some(p => p.id === id)) behinds.delete(id);
+  await Promise.all(idle.map(async p => {
+    if ((behinds.get(p.id)?.at ?? 0) > now - 3000) return;
+    behinds.set(p.id, { at: now, on: await runsBehind(p.id).catch(() => false) });
+  }));
+  return { ...s, panes: s.panes.map(p => behinds.get(p.id)?.on ? { ...p, behind: true } : p) };
+}
 export function liveWindow(plain: string[], box: number): [number, number] {
   let b = box >= 0 ? box : plain.length;
   while (b > 0 && !plain[b - 1].trim()) b--;
@@ -268,9 +280,13 @@ export const limitReset = () => Math.max(0, ...[limits.five, limits.week].flatMa
 // shortcut: 화면 아래쪽 글로만 가린다 — Claude 가 답에 이 말을 그대로 쓰면 한도로 본다(결과 파일 없이 쉴 때만 보니 드물다)
 export const isLimitScreen = (lines: string[]) => /usage limit reached|hit your (?:\w+ )?limit|after it resets to continue/i.test(lines.join('\n'));
 export const limitHit = async (id: string) => isLimitScreen((await live(id)).lines.map(l => l.replace(ANSI, '')));
-// 백그라운드 셸이 도는가 — 입력칸 아래 모드 줄의 「· 1 shell」(⏵⏵ auto mode on · 1 shell · …). 셸을 백그라운드로 돌리고 턴을 끝낸 Claude 는 셸이 끝나면 스스로 이어 간다
-export const hasShells = (plain: string[]) => { const box = claudeBox(plain); return box >= 0 && plain.slice(box + 1).some(l => /(?:^|·)\s*\d+ shells?(?:\s|$)/.test(l)); };
-export const bgShells = async (id: string) => hasShells((await sh('herdr', ['pane', 'read', id, '--source', 'visible'])).stdout.replace(/\r/g, '').split('\n'));
+// 뒤에서 셸 · 모니터 · 에이전트가 도는가 — 입력칸 아래 모드 줄의 「· 1 shell」(여러 종류는 쉼표로 붙는다 — 「· 1 shell, 1 monitor ·」),
+// 그 아래 도는 에이전트 줄 「◯ general-purpose …」(끝나면 줄이 사라진다). 뒤에 일을 두고 턴을 끝낸 Claude 는 그 일이 끝나면 스스로 이어 간다
+export const hasBackground = (plain: string[]) => {
+  const box = claudeBox(plain);
+  return box >= 0 && plain.slice(box + 1).some(l => /^\s*◯/.test(l) || /(?:^|[·,])\s*\d+ (?:shells?|monitors?)(?:\s|$)/.test(l));
+};
+export const runsBehind = async (id: string) => hasBackground((await sh('herdr', ['pane', 'read', id, '--source', 'visible'])).stdout.replace(/\r/g, '').split('\n'));
 // 상태줄의 남은 시간 글(3h10m · 2d4h · now) ↔ 초
 export const resetSecs = (r: string) => { const h = r.match(/^(\d+)h(\d+)m$/), d = r.match(/^(\d+)d(\d+)h$/); return h ? +h[1] * 3600 + +h[2] * 60 : d ? +d[1] * 86400 + +d[2] * 3600 : 0; };
 export const until = (ms: number, day: boolean) => {
