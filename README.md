@@ -99,7 +99,7 @@ EDITH 는 받아서 마음대로 고쳐 쓰라고 만든 기본판입니다(MIT)
 4. herdr 스킬(`herdr --skill`) → `~/.agents/skills/herdr`(Codex), `~/.claude/skills/herdr`(Claude — 링크, Windows 는 복사본)
 5. Claude Code·herdr 가 깔린 `~/.local/bin` 이 PATH 에 없으면 셸 설정(`~/.zshrc` 등, Windows 는 사용자 PATH)에 넣음
 6. EDITH 를 `~/.edith`(또는 `EDITH_DIR`)에 받고 `npm install` → `npm run build` → `npm link`
-7. 그 체크아웃을 Claude 플러그인 마켓플레이스로 더하고(`claude plugin marketplace add <체크아웃>`) `rc-keepalive@edith`·`commit-guard@edith`·`peer-message@edith` 설치
+7. 그 체크아웃을 Claude 플러그인 마켓플레이스로 더하고(`claude plugin marketplace add <체크아웃>`) `rc-keepalive@edith`·`commit-guard@edith`·`peer-message@edith`·`answer-order@edith` 설치
 
 `edith` 는 alias 가 아니라 `npm link` 가 npm 전역 bin(macOS·Linux 는 Homebrew·nvm 의 bin, Windows 는 `%APPDATA%\npm`)에 만든 명령입니다. 셸 설정 없이 새 터미널에서 바로 되고, nvm 으로 Node 판을 바꾸면 그 판에서 `edith setup` 을 한 번 돌립니다.
 
@@ -206,6 +206,14 @@ Claude Code 에는 세션끼리 주고받는 `SendMessage`(대상은 `ListAgents
 - Bash 도구 설명에 고르는 법을 붙여, 처음부터 맞게 고르게 합니다.
 - EDITH 대화 화면은 받은 메시지를 왼쪽 점선 말풍선(「<세션> 에게서 받은 메시지」)으로, 보낸 것은 `SendMessage → <세션> · <본문>` 으로 보입니다.
 - 받는 pane 은 창 제목(= Claude 세션 이름)으로 `ListAgents` 와 짝짓습니다. 변수에 담은 대상(`$PANE`)·스크립트 안의 herdr 는 보지 못하고 그대로 갑니다.
+
+## 답을 결론부터
+
+[`plugins/answer-order`](plugins/answer-order) 는 Claude 가 답을 결론부터, `> [!결론]` · `> [!할 일]` · `> [!주의]` · `> [!확인 못 함]` · `> [!커밋]` 태그 인용문으로 쓰게 하는 mod 입니다. EDITH 대화 화면이 이 인용문을 색 상자로 그립니다(터미널 · GitHub 에서는 그냥 인용문). 설치기가 함께 깝니다.
+
+- 세션 시작 · `/clear` · 압축 뒤마다 [`rules.md`](plugins/answer-order/rules.md) 를 Claude 맥락에 끼워 넣습니다. 모델 호출은 없습니다.
+- 한 세션에서만 그만두려면 Claude 에게 「답순서 꺼」. 통째로 빼려면 `claude plugin disable answer-order@edith`.
+- 꼴을 바꾸려면 `rules.md` 를 고치고 `plugin.json` 버전을 올린 뒤 `claude plugin update answer-order@edith` — 새 세션부터 씁니다.
 
 ## 보안
 

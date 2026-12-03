@@ -73,7 +73,7 @@ git merge upstream/main     # 템플릿으로 만든 레포는 처음 한 번 --
 | `web/src/index.css` | 색·글꼴(밝은·어두운 화면 변수) |
 | `web/public/favicon.svg` | 브라우저 탭 아이콘 — `web/index.html`에서 연결, 빌드하면 `web/dist/favicon.svg`로 복사 |
 | `install.sh` · `install.ps1` | 설치 스크립트(macOS·Linux / Windows) |
-| `plugins/` · `.claude-plugin/marketplace.json` | Claude Code 플러그인(mod) — `rc-keepalive`(끊긴 Remote Control 다시 켜기), `commit-guard`(git commit·push 전에 묻기), `peer-message`(Claude 끼리는 SendMessage). 레포가 마켓플레이스 `edith` |
+| `plugins/` · `.claude-plugin/marketplace.json` | Claude Code 플러그인(mod) — `rc-keepalive`(끊긴 Remote Control 다시 켜기), `commit-guard`(git commit·push 전에 묻기), `peer-message`(Claude 끼리는 SendMessage), `answer-order`(답을 결론부터 · 태그 인용문으로). 레포가 마켓플레이스 `edith` |
 | `workshop/engine-skill.md` | 공방 Claude 의 만들기 스킬(체인 · 엔진) — 묻기 · 노드 나누기 · 스킬 쓰기 · 초안(`draft.json`). 공방 폴더 `CLAUDE.md` 가 이 파일을 경로로 가리킨다(플러그인 아님 — 공방에서만 쓴다) |
 
 ## 흔한 수정
@@ -152,7 +152,7 @@ if (req.method === 'POST' && path === '/api/note') {
 
 ### 답 태그 — 답을 색 상자로
 
-에이전트 답에 아래 꼴의 인용문이 있으면 대화 칸이 색 상자로 그립니다(터미널 · GitHub 에서는 그냥 인용문). Claude 에게 쓰게 하려면 `~/.claude/CLAUDE.md` 같은 규칙에 꼴을 적어 둡니다.
+에이전트 답에 아래 꼴의 인용문이 있으면 대화 칸이 색 상자로 그립니다(터미널 · GitHub 에서는 그냥 인용문). 이 꼴은 함께 설치되는 Claude 플러그인 `answer-order` 가 세션 시작 · 압축 뒤마다 Claude 에게 알려 줍니다 — 꼴을 바꾸려면 `plugins/answer-order/rules.md`(README 「답을 결론부터」).
 
 ```
 > [!결론]

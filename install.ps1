@@ -89,11 +89,12 @@ function Main {
   try { Run npm @('install', '--no-audit', '--no-fund'); Run npm @('run', 'build'); Run npm @('link') } finally { Pop-Location }
 
   # This repo is also a Claude plugin marketplace (.claude-plugin/marketplace.json), read in place from the checkout.
-  Step 'Claude plugins rc-keepalive (turns a dropped Remote Control back on) commit-guard (asks before git commit/push) and peer-message (Claude-to-Claude via SendMessage); turn the last two off in EDITH settings'
+  Step 'Claude plugins rc-keepalive (turns a dropped Remote Control back on) commit-guard (asks before git commit/push) peer-message (Claude-to-Claude via SendMessage) and answer-order (conclusion-first answers EDITH draws as colored boxes); turn commit-guard and peer-message off in EDITH settings'
   Run claude @('plugin', 'marketplace', 'add', $dir)
   Run claude @('plugin', 'install', 'rc-keepalive@edith')
   Run claude @('plugin', 'install', 'commit-guard@edith')
   Run claude @('plugin', 'install', 'peer-message@edith')
+  Run claude @('plugin', 'install', 'answer-order@edith')
 
   Step 'Done. Open a new PowerShell window (it picks up the new PATH), then once:'
   Write-Host @'
