@@ -1,8 +1,30 @@
-# AGENTS.md — EDITH 를 고치는 에이전트에게
+# AGENTS.md — EDITH 를 설치하고 고치는 에이전트에게
 
 EDITH 는 herdr 의 Claude Code·Codex·셸 pane 을 브라우저에서 보고 다루는 로컬 화면이다. 받은 사람이 자기 것으로 고쳐 쓰라고 만든 기본판이라,
 사용자가 원하는 대로 고치는 것이 일이다. 고치기 전에 [docs/customize.md](docs/customize.md)(구조 지도·흔한 수정 방법)를 읽는다.
-화면 쓰는 법은 [docs/guide.md](docs/guide.md).
+화면 쓰는 법은 [docs/guide.md](docs/guide.md). 설치 · 설정을 부탁받으면 바로 아래 「처음 받았을 때」 순서대로 한다.
+
+## 처음 받았을 때 — 설치 · 설정
+
+사람만 할 수 있는 단계(본인 계정으로 브라우저에서 승인하는 일)는 대신 하거나 우회하지 말고, 「」 안의 말 그대로 사용자에게 넘긴 뒤 끝났다고 하면 이어 간다.
+
+1. **템플릿으로 만든 레포인지** — `git remote -v` 가 `johyunduk/EDITH` 가 아니면, `install.sh` · `install.ps1` · `README.md` 의 `johyunduk/EDITH` 를 그 레포 주소로 바꿀지 먼저 묻는다(안 바꾸면 `edith update` 가 원본에서 받는다).
+2. **설치** — 레포 폴더에서 `./install.sh`(Windows 는 `.\install.ps1`). Node 24 · herdr · Claude Code · Codex · EDITH(`npm link` → `edith` 명령) · Claude 플러그인 4개를 깔고, 이미 있는 것은 건너뛴다. sudo 를 쓰지 않는다. 막히면 [docs/reference.md](docs/reference.md) 「막힐 때」.
+   Windows 에 Git for Windows 가 없으면 → 「https://git-scm.com 에서 Git for Windows 를 깔아 주세요. Claude Code 도 그 Git Bash 를 씁니다.」
+3. **로그인 — 사람에게 넘긴다.** 설치가 바꾼 PATH 는 새 터미널부터 잡힌다.
+   → 「새 터미널을 열고 `claude` 를 쳐서 Claude 계정으로 로그인해 주세요.」
+   → 「Codex 도 쓰신다면 `codex` 를 쳐서 ChatGPT 계정으로 로그인해 주세요. 안 쓰면 건너뛰어도 됩니다.」
+4. **실행 · 확인** — 새 터미널에서 `edith`(herdr 서버를 띄우고 열쇠 붙은 주소로 브라우저를 연다). `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4320/` 가 200 이면 떴다. 4320 이 차 있으면 `edith --port <다른 번호>`.
+   → 「브라우저 EDITH 왼쪽 「+ 새 워크스페이스」 로 작업 폴더를 고르고, 셸 칸의 Claude 버튼으로 시작하세요.」
+5. **선택 설정 — 하나씩 켤지 묻는다.** 묻지 않고 켜지 않는다. 자세한 법은 docs/reference.md 의 그 칸.
+   - 폰 연결(밖에서 폰으로 열기) — EDITH 설정 「폰 연결」(「폰에서 쓰기」).
+     → 「PC 와 폰에 Tailscale 을 깔고 같은 계정으로 로그인해 주세요.」
+     → 「Tailscale 관리 화면 https://login.tailscale.com/admin/dns 맨 아래 HTTPS Certificates 를 켜 주세요.」
+     → 「EDITH 설정 → 폰 연결 → 켜기 → 연결 코드 만들기 → 폰 카메라로 QR 을 찍고, 폰에서 홈 화면에 추가해 주세요.」(폰마다 처음 한 번, PC 앞에서)
+   - 사용량 칩 — `~/.claude/settings.json` 의 `statusLine` 을 `extras/statusline.sh` 로(jq · bc 필요 — 「사용량 칩」).
+   - 다른 기기 열기(SSH 터널) — `edith connect`(「다른 기기의 EDITH 열기」). → 「그 기기의 원격 로그인(SSH)을 켜 주세요. 키 등록 때 그 기기 비밀번호를 한 번 묻습니다.」
+   - 배포 탭에 다른 화면 — `~/.config/edith/deploy-board` 에 `http://127.0.0.1:<포트>` 한 줄. 런 화면 「에디터로 열기」 — `~/.config/edith/run-editor` 에 `{id}` 가 든 앱 주소 꼴 한 줄.
+6. **끝** — 업데이트는 `edith update`, 새 플러그인 · 도구가 생기면 `edith setup` 이라고 알려 준다.
 
 ## 확인 명령
 
