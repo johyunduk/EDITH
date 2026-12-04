@@ -42,6 +42,7 @@ Set-ExecutionPolicy -Scope Process Bypass -Force; irm https://raw.githubusercont
 - **공방 · 런** — 스킬을 이어 작업 흐름(엔진)을 그리고, 노드마다 Claude 를 띄워 차례로 돌립니다.
 - **배포** — 안건마다 코드가 커밋에서 운영까지 어디 있는지 단계로 보여 줍니다. 목록은 `edith deploy add <레포 경로> <브랜치>` 로 등록합니다.
 - **설정** — 런 동시 수, 화면 테마, 아래 플러그인 켜고 끄기.
+- **폰** — 폭이 좁으면 홈 · 대화 · 런 · 배포 폰 화면이 뜹니다. 밖에서 폰으로 PC 의 EDITH 를 여는 법은 [자세히](docs/reference.md) 「폰에서 쓰기」.
 
 자세한 쓰는 법은 [사용 설명서](docs/guide.md).
 

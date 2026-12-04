@@ -21,7 +21,7 @@ edith --no-open             # 서버 코드를 바꿨으면 다시 켠다 — �
 **보안 — 이 화면은 내 터미널에 키를 보낼 수 있다. 아래를 약하게 만드는 수정은 사용자가 위험을 알고 분명히 원할 때만 한다.**
 
 - 서버는 `127.0.0.1` 에만 뜬다(`src/server.ts` 의 `listen`). `0.0.0.0`·외부 공개로 바꾸지 않는다.
-- Host 머리가 `127.0.0.1:<포트>`·`localhost:<포트>` 가 아니면 거절한다(DNS rebinding). 포트는 따지지 않는다 — 다른 기기가 SSH 터널로 연다(`src/machines.ts`).
+- Host 머리가 `127.0.0.1:<포트>`·`localhost:<포트>` 가 아니면 거절한다(DNS rebinding). 포트는 따지지 않는다 — 다른 기기가 SSH 터널로 연다(`src/machines.ts`). 예외는 사용자가 `~/.config/edith/hosts` 에 손으로 적은 이름뿐이다(폰에서 `tailscale serve` 로 열 때 — `hostPort`·`parseHosts`). 코드가 이 파일에 이름을 더하지 않는다.
 - 모든 `/api/` 는 열쇠 쿠키(`edith-<포트>`)가 있어야 한다. 새 API 도 `/api/` 아래에 두면 이 검사를 그대로 탄다 — 검사 앞에 끼워 넣지 않는다.
 - 쓰기는 같은 출처의 JSON `POST` 만 받는다(CSRF). CORS 머리를 달지 않는다. `x-frame-options: DENY`·`frame-ancestors 'none'` 을 지우지 않는다.
 - 파일을 읽어 주는 API 는 정해 둔 폴더 안만 준다(`realpath` 뒤 경로 확인 — `skillFile`·`taskOutput` 참고). 브라우저가 보낸 경로를 그대로 열지 않는다.

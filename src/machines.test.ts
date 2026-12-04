@@ -16,6 +16,14 @@ test('Host 머리 — 127.0.0.1·localhost 면 포트는 상관없이(SSH 터널
   const { hostPort } = await import('./server.ts');
   assert.equal(hostPort('127.0.0.1:4321'), '4321');
   assert.equal(hostPort('localhost:4320'), '4320');
+  // 허용 주소(tailscale serve) — 적은 이름만, 서버 포트로 본다
+  const { parseHosts } = await import('./server.ts');
+  const hosts = parseHosts('my-mac.tail1234.ts.net\n  \nhttp://x\nEVIL\n');
+  assert.deepEqual(hosts, ['my-mac.tail1234.ts.net']);
+  assert.equal(hostPort('my-mac.tail1234.ts.net', 4340, hosts), '4340');
+  assert.equal(hostPort('MY-MAC.tail1234.ts.net:443', 4340, hosts), '4340');
+  assert.equal(hostPort('evil.example.com', 4340, hosts), null);
+  assert.equal(hostPort('my-mac.tail1234.ts.net', 4340), null);   // 파일이 없으면 안 받는다
   for (const h of ['evil.com:4320', '127.0.0.1', '127.0.0.1.evil.com:4320', undefined]) assert.equal(hostPort(h), null);
 });
 

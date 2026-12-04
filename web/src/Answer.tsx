@@ -1,8 +1,12 @@
 // 에이전트 답 — 답 태그(talk.ts answerParts)는 색 상자로, 나머지는 마크다운 그대로. 태그가 없으면 전처럼 마크다운 하나.
 // 내 말풍선이 강조색 계열이라 상자는 강조색을 피한다 — 결론은 무채색 카드(왼쪽 굵은 줄), 할 일은 보라, 주의는 노랑, 커밋은 주황, 확인 못 함은 상자 없이 흐린 글씨.
+import { createContext, useContext, useState } from 'react';
 import { Icon, Md } from './ui.tsx';
 import { WARN } from './herdrUi.tsx';
 import { answerParts, commitGroups, commitSegs, type Part } from './talk.ts';
+
+// 폰 대화 화면은 결론만 펴고 나머지(본문 · 할 일 · 주의 · 커밋 · 확인 못 함)는 칩으로 접는다 — mobile/Chats.tsx 가 켠다
+export const CompactAnswer = createContext(false);
 
 const ARROW = <><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></>;   // lucide arrow-right
 const COMMIT = <><circle cx="12" cy="12" r="3" /><path d="M3 12h6" /><path d="M15 12h6" /></>;   // lucide git-commit-horizontal
@@ -10,9 +14,36 @@ const MERGE = <><circle cx="18" cy="18" r="3" /><circle cx="6" cy="6" r="3" /><p
 const PUSH = <><path d="m18 9-6-6-6 6" /><path d="M12 3v14" /><path d="M5 21h14" /></>;   // lucide arrow-up-from-line
 
 export function Answer({ text }: { text: string }) {
-  const parts = answerParts(text);
+  const parts = answerParts(text), compact = useContext(CompactAnswer);
   if (parts.length === 1 && !parts[0].tag) return <Md text={text} />;
+  if (compact && parts.some(p => p.tag === '결론')) return <Folded parts={parts} />;
   return <div className="min-w-0 space-y-2.5">{parts.map((p, i) => <Box key={i} part={p} />)}</div>;
+}
+
+// 접은 답 — 결론 상자 아래에 나머지를 칩으로, 누르면 그 상자가 칩 아래에 펼쳐진다
+const CHIP: Record<string, string> = {
+  '본문': 'border-foreground/15 bg-card', '할 일': 'border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-400',
+  '주의': 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400', '커밋': 'border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-400',
+  '확인 못 함': 'border-foreground/15 text-muted-foreground',
+};
+function Folded({ parts }: { parts: Part[] }) {
+  const [open, setOpen] = useState<number[]>([]);
+  const rest = parts.map((p, i) => ({ p, i })).filter(x => x.p.tag !== '결론');
+  return (
+    <div className="min-w-0 space-y-2">
+      {parts.filter(p => p.tag === '결론').map((p, i) => <Box key={i} part={p} />)}
+      {rest.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {rest.map(({ p, i }) => {
+            const label = p.tag ?? '본문', on = open.includes(i);
+            return <button key={i} aria-expanded={on} onClick={() => setOpen(o => on ? o.filter(x => x !== i) : [...o, i])}
+              className={`h-8 rounded-full border px-3 text-xs font-semibold ${CHIP[label]} ${on ? 'ring-2 ring-ring/30' : ''}`}>{label} {on ? '▴' : '▾'}</button>;
+          })}
+        </div>
+      )}
+      {rest.filter(x => open.includes(x.i)).map(({ p, i }) => <Box key={i} part={p} />)}
+    </div>
+  );
 }
 
 function Box({ part: { tag, text } }: { part: Part }) {

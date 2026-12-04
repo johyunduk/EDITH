@@ -42,7 +42,7 @@ import { withAgenda } from './agenda.ts';
 import { readSettings, saveSettings, settingsPages } from './engineSettings.ts';
 
 const WEB = join(REPO, 'web', 'dist');
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 
 // 실시간 갱신(SSE) — herdr 상태가 바뀌면 herdr. 화면이 그때 목록을 다시 받는다.
 // 이벤트 구독(herdr.ts watch)으로 — 이벤트가 오면 스냅샷을 떠서 달라졌을 때만 알린다. 몰려 오면 100ms 안의 것을 한 번으로 묶는다.
@@ -101,9 +101,14 @@ function restart() {
 
 // Host 는 127.0.0.1·localhost 만 받는다(DNS rebinding — 남의 도메인 이름으로 이 서버를 부르지 못하게). 포트는 묻지 않는다:
 // 다른 기기가 이 EDITH 를 SSH 터널로 열면 그 기기의 다른 포트로 들어온다(machines.ts).
-export const hostPort = (host?: string) => host?.match(/^(?:127\.0\.0\.1|localhost):(\d{1,5})$/)?.[1] ?? null;
-// 쓰기는 지금 주소와 같은 출처에서 온 것만
-const sameOrigin = (origin: string | undefined, host: string) => origin === `http://${host}`;
+// 그 밖에는 허용 주소(hosts)에 적은 이름만 — 폰이 tailscale serve 의 https://<기기>.<tailnet>.ts.net 으로 여는 것. 그 이름은 이 서버 포트(port)로 본다.
+export const hostPort = (host?: string, port?: number, hosts: string[] = []) =>
+  host?.match(/^(?:127\.0\.0\.1|localhost):(\d{1,5})$/)?.[1] ?? (port && host && hosts.includes(host.toLowerCase().replace(/:443$/, '')) ? String(port) : null);
+// 허용 주소 — CONFIG_DIR/hosts 파일에 한 줄에 하나(예: my-mac.tail1234.ts.net). 서버가 뜰 때 한 번 읽는다(고치면 다시 켠다). 이름 꼴이 아닌 줄은 버린다
+export const parseHosts = (text: string) => text.split('\n').map(l => l.trim().toLowerCase()).filter(l => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(l));
+const readHosts = () => { try { return parseHosts(readFileSync(join(CONFIG_DIR, 'hosts'), 'utf8')); } catch { return []; } };
+// 쓰기는 지금 주소와 같은 출처에서 온 것만(허용 주소는 tailscale serve 가 https 로 받는다)
+const sameOrigin = (origin: string | undefined, host: string) => origin === `http://${host}` || origin === `https://${host}`;
 
 // 화면 열쇠 — 처음 serve 때 만들어 파일에 둔다. 바꾸려면 파일을 지우고 serve 를 다시 띄운다.
 export function consoleKey() {
@@ -169,11 +174,12 @@ function upload(b: { name?: unknown; data?: unknown }) {
 }
 
 // 화면 서버를 띄우고, 뜨면 열쇠 붙은 주소를 돌려준다. 포트가 차 있으면 그 오류(EADDRINUSE)로 끝난다 — cli 가 이미 뜬 EDITH 인지 본다.
-export function serve(port: number) {
-  const KEY = consoleKey();
+// runs: false(edith --no-runs) — 돌던 런 이어 가기 · 스케줄 · 공방 안내 쓰기를 하지 않는다. 같은 기기에서 다른 실행기(데스크톱 앱 등)가 같은 런 폴더를 돌릴 때 시험용으로 띄운다
+export function serve(port: number, { runs = true } = {}) {
+  const KEY = consoleKey(), HOSTS = readHosts();
   const server = createServer(async (req, res) => {
     res.setHeader('x-edith', '1');   // 이미 뜬 EDITH 인지 알아보는 표시(cli)
-    const hp = hostPort(req.headers.host);
+    const hp = hostPort(req.headers.host, port, HOSTS);
     if (!hp) return reply(res, 403, 'host');
     const url = new URL(req.url ?? '/', 'http://x'), path = url.pathname;
     // 열쇠 붙은 주소로 열면 쿠키로 남기고 주소에서 열쇠를 지운다.
@@ -564,6 +570,10 @@ export function serve(port: number) {
   });
   return new Promise<string>((ok, no) => {
     server.once('error', no);
-    server.listen(port, '127.0.0.1', () => { watchHerdr(); resumeRuns(port); startSchedule(port); try { syncGuide(); } catch { /* 안내는 다음에 */ } ok(`http://127.0.0.1:${port}/?key=${KEY}`); });
+    server.listen(port, '127.0.0.1', () => {
+      watchHerdr();
+      if (runs) { resumeRuns(port); startSchedule(port); try { syncGuide(); } catch { /* 안내는 다음에 */ } }
+      ok(`http://127.0.0.1:${port}/?key=${KEY}`);
+    });
   });
 }

@@ -96,6 +96,15 @@ function GuardCard({ g }: { g: Guard }) {
     </div>
   );
 }
+
+// 선택지 하나 고르기 — 번호 메뉴는 번호 키, 커서 메뉴(번호 없음)는 ↑↓ 로 그 줄까지 옮기고 Enter. 폰 홈의 승인 카드도 쓴다(mobile/Home.tsx)
+export async function pickOption(id: string, m: Menu, o: Menu['options'][number]) {
+  if (m.cursor === undefined) return post(`/api/herdr/panes/${id}/choose`, { n: o.n });
+  const key = (k: string) => post(`/api/herdr/panes/${id}/keys`, { key: k }), d = o.n - 1 - m.cursor;
+  for (let i = 0; i < Math.abs(d); i++) await key(d > 0 ? 'down' : 'up');
+  return key('enter');
+}
+
 export function PromptBox({ p, label }: { p: HPane; label?: string }) {
   const agent = !!p.agent, { menu, raw } = useScreen(p), qc = useQueryClient();
   // main · master 푸시 질문(커밋 지킴이)은 카드를 빨강으로 — 머리에 브랜치 · 원격, 질문은 ⚠ 첫 줄을 뗀 나머지. 「⚠ 되돌리기 어려운 선택」 줄이 든 질문(warn)도 빨강
@@ -129,8 +138,7 @@ export function PromptBox({ p, label }: { p: HPane; label?: string }) {
   const key = (k: string) => post(`/api/herdr/panes/${p.id}/keys`, { key: k });
   const answer = (m: Menu, o: Menu['options'][number]) => {
     if (m.cursor === undefined) return isFree(o.label) && !m.multi ? setTyped(o.n) : void choose(o.n);
-    const d = o.n - 1 - m.cursor;
-    void run(async () => { for (let i = 0; i < Math.abs(d); i++) await key(d > 0 ? 'down' : 'up'); await key('enter'); });
+    void run(() => pickOption(p.id, m, o));
   };
   const submit = () => {
     if (!text.trim() || busy) return;

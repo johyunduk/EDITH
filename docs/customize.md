@@ -64,6 +64,7 @@ git merge upstream/main     # 템플릿으로 만든 레포는 처음 한 번 --
 | `web/src/Side.tsx` | 사이드바 — 새 워크스페이스, 워크스페이스·탭·pane 트리(끌어 놓기), 상태 표시, 다른 기기 |
 | `web/src/PaneView.tsx` | pane 화면 — 머리(브랜치·사용량·원격·변경·칸 버튼), 본문 고르기, 탭 전체 칸 배치 |
 | `web/src/Chat.tsx` · `ShellLog.tsx` · `Term.tsx` | 본문 — 에이전트 대화, 셸 기록, 터미널(xterm.js)·빠른 키. 대화는 위로 올려 읽던 중에 보내면 읽던 자리를 두고 답을 떠 있는 카드로(끌어 옮기기 · 크기), 그 문답은 맨 아래에서 한 줄 띠로 접고, 보낸 순간 보던 범위를 왼쪽 막대 · 핀으로 남긴다(규칙은 `web/src/talk.ts`) |
+| `web/src/mobile/` | 폰 화면(폭 640px 이하에서 `App` 대신) — `Mobile.tsx` 틀 · 아래 탭 · ⚙ 시트, `Home.tsx` 승인 · 요약, `Chats.tsx` 대화 목록 · 대화, `Runs.tsx`, `Deploy.tsx`, `data.ts` 주소 · 고르는 규칙(시험 `src/mobile.test.ts`) |
 | `web/src/Answer.tsx` · `web/src/talk.ts` | 에이전트 답의 답 태그(`> [!결론]` · `[!할 일]` · `[!주의]` · `[!확인 못 함]` · `[!커밋]`)를 색 상자로 — 아래 「답 태그」 |
 | `web/src/Prompt.tsx` | 입력칸 — 보내기, 질문 선택지, 자동 완성, 첨부, 쓰다 만 글 |
 | `web/src/herdrUi.tsx` | herdr 화면이 같이 쓰는 조각 — 상태 글·점, 에이전트 아이콘, pane 이름, 끌어 놓기, 우클릭 메뉴 |

@@ -20,6 +20,7 @@ import { APP_NAME, applyTheme, readTheme } from './theme.ts';
 import { runNo } from './runFlow.ts';
 import { route } from './tabs.ts';
 import { MENU, TabBar, openTab } from './Tabs.tsx';
+import { MobileApp, usePhone } from './mobile/Mobile.tsx';
 
 // 육각형 로고(lucide hexagon + 안쪽 꼭짓점 선)
 const HEX = <><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /></>;
@@ -28,6 +29,7 @@ export default function App() {
   const [theme, setTheme] = useState(readTheme);
   useLayoutEffect(() => applyTheme(theme), [theme]);
   useLive();
+  const phone = usePhone();   // 폭 640px 이하면 폰 화면(mobile/Mobile.tsx) — 아래 훅은 그대로 돌고(탭 제목 · 승인 알림) 그리는 것만 바뀐다
   useEffect(copyOnSelect, []);
   const [r, setR] = useState(route);
   useEffect(() => {
@@ -76,6 +78,7 @@ export default function App() {
     return () => removeEventListener('keydown', key);
   }, []);
   const err = herdr.error && String(herdr.error);
+  if (phone) return <MobileApp theme={theme} setTheme={setTheme} />;
   return (
     <div className="flex h-screen flex-col">
       <div className="hud-corners" />
