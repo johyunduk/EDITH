@@ -21,6 +21,7 @@ import { runNo } from './runFlow.ts';
 import { route } from './tabs.ts';
 import { MENU, TabBar, openTab } from './Tabs.tsx';
 import { MobileApp, usePhone } from './mobile/Mobile.tsx';
+import { PairScreen, usePaired } from './Remote.tsx';
 
 // 육각형 로고(lucide hexagon + 안쪽 꼭짓점 선)
 const HEX = <><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /></>;
@@ -30,6 +31,7 @@ export default function App() {
   useLayoutEffect(() => applyTheme(theme), [theme]);
   useLive();
   const phone = usePhone();   // 폭 640px 이하면 폰 화면(mobile/Mobile.tsx) — 아래 훅은 그대로 돌고(탭 제목 · 승인 알림) 그리는 것만 바뀐다
+  const paired = usePaired();
   useEffect(copyOnSelect, []);
   const [r, setR] = useState(route);
   useEffect(() => {
@@ -78,6 +80,7 @@ export default function App() {
     return () => removeEventListener('keydown', key);
   }, []);
   const err = herdr.error && String(herdr.error);
+  if (paired === false) return <PairScreen />;   // 원격(폰)으로 처음 열었으면 연결 코드부터
   if (phone) return <MobileApp theme={theme} setTheme={setTheme} />;
   return (
     <div className="flex h-screen flex-col">

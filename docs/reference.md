@@ -97,20 +97,25 @@ EDITH 는 그 기기의 herdr 만 봅니다. 집에서 회사 PC 의 herdr·대�
 - **런** — 진행 막대 목록과 런 하나(단계 세로 줄). 멈춤 · 이어서 · 건너뛰기, 「런 칸 열기」. 그림 · 고치기 · 새 런은 PC 에서.
 - **배포** — 배포일별 안건과 커밋 · 올림 · 환경 칸, 누르면 상세. 보기만 하고 올리기 · 머지 · 정리는 PC 에서. 폰은 배포 보드(`deploy-board`) 대신 늘 EDITH 배포 목록을 읽습니다(보드는 PC 의 127.0.0.1 주소라 폰에서 안 열려서).
 
-**밖에서 폰으로 PC 의 EDITH 열기** — [Tailscale](https://tailscale.com) 의 `serve` 로 내 Tailscale 기기끼리만 HTTPS 로 엽니다(인터넷에는 열리지 않습니다).
+**밖에서 폰으로 PC 의 EDITH 열기 — 설정 「폰 연결」** — [Tailscale](https://tailscale.com) 의 `serve` 로 내 Tailscale 기기끼리만 HTTPS 로 엽니다(인터넷에는 열리지 않습니다). 명령어는 치지 않습니다.
+
+처음 한 번(EDITH 밖에서):
 
 1. PC 와 폰에 Tailscale 을 깔고 같은 계정으로 로그인합니다.
-2. Tailscale 관리 화면(DNS)에서 MagicDNS 와 **HTTPS Certificates** 를 켭니다.
-3. PC 에서 EDITH 포트를 잇습니다 — 주소는 `https://<기기 이름>.<tailnet>.ts.net` 이 됩니다(`tailscale status --json` 의 `Self.DNSName`).
-   ```sh
-   tailscale serve --bg 4320
-   ```
-4. 그 이름을 `~/.config/edith/hosts` 에 한 줄로 적고 EDITH 를 다시 켭니다. EDITH 는 이 파일에 적힌 이름으로 온 요청만 더 받습니다(Host 확인 — 나머지 보안 검사는 그대로).
-5. 폰 브라우저로 `https://<그 이름>/?key=<~/.config/edith/console.key 내용>` 을 열고 공유 → **홈 화면에 추가** 하면 주소창 없이 앱처럼 뜹니다. 열쇠는 쿠키로 30일 남습니다.
+2. Tailscale 관리 화면(DNS)에서 MagicDNS 와 **HTTPS Certificates** 를 켭니다 — 웹 관리 화면에서만 켤 수 있습니다.
 
-- 끄기: `tailscale serve --https=443 off`, 그리고 `hosts` 에서 그 줄을 지웁니다.
-- `tailscale funnel` 은 인터넷 전체에 여는 기능이라 쓰지 않습니다.
-- 앱이 닫혀 있을 때의 알림(푸시)은 아직 없습니다.
+그다음:
+
+1. PC 의 EDITH **설정 → 폰 연결 → 켜기** — EDITH 가 `tailscale serve` 로 이 포트를 `https://<기기 이름>.<tailnet>.ts.net` 에 잇고, 그 이름을 허용 주소(`~/.config/edith/hosts`)에 더합니다. 준비가 안 됐으면(Tailscale 없음 · 로그인 안 함 · HTTPS 꺼짐) 무엇을 할지 그 자리에 알려 줍니다.
+2. **연결 코드 만들기** — 코드와 QR 이 뜹니다(5분 · 한 번만 · 틀린 시도 10번이면 버림).
+3. 폰(Tailscale 켠 채)으로 QR 을 찍으면 그 폰 열쇠를 받고 바로 열립니다. 공유 → **홈 화면에 추가** 하면 앱처럼 뜹니다.
+   - 아이폰은 홈 화면 앱이 사파리와 쿠키를 따로 써서, 앱을 처음 열면 「이 기기 연결」 화면이 뜹니다 — PC 에서 새 코드를 만들어 한 번 더 넣습니다.
+4. 연결한 기기는 같은 화면에 보이고 **끊기** 로 바로 막습니다(폰을 잃어버렸을 때 — Tailscale 관리 화면에서도 그 기기를 뺍니다). PC 쪽 로그인은 그대로입니다.
+
+- **끄기** 를 누르면 이 EDITH 를 잇던 `tailscale serve` 를 내리고 허용 주소에서 뺍니다. 443 에 다른 것이 이어져 있으면 건드리지 않고 알립니다.
+- 켜기 · 끄기 · 연결 코드 · 끊기는 **PC 화면(127.0.0.1)에서만** 됩니다. 폰에서는 상태만 봅니다 — 폰 하나가 뚫려도 기기를 더 붙이거나 길을 바꾸지 못하게.
+- 원격 주소로는 화면 열쇠(`console.key`)를 받지 않고 폰마다 준 기기 열쇠(`~/.config/edith/devices.json`, 600)만 받습니다. 기기 열쇠 쿠키는 1년 · HTTPS 전용(Secure)입니다.
+- `tailscale funnel` 은 인터넷 전체에 여는 기능이라 쓰지 않습니다. 앱이 닫혀 있을 때의 알림(푸시)은 아직 없습니다.
 
 ## Remote Control 지킴이
 
@@ -165,7 +170,7 @@ Claude Code 에는 세션끼리 주고받는 `SendMessage`(대상은 `ListAgents
 
 이 화면은 내 터미널에 키를 보낼 수 있습니다. 열쇠를 가진 사람은 내 계정으로 명령을 돌릴 수 있다는 뜻입니다.
 
-- 서버는 `127.0.0.1` 에만 뜹니다. Host 머리가 `127.0.0.1:<포트>`·`localhost:<포트>` 가 아니면 거절합니다(DNS rebinding). 포트는 따지지 않습니다 — 다른 기기가 SSH 터널(다른 포트)로 열 수 있게. 예외는 `~/.config/edith/hosts` 에 직접 적은 이름뿐입니다(아래 「폰에서 쓰기」).
+- 서버는 `127.0.0.1` 에만 뜹니다. Host 머리가 `127.0.0.1:<포트>`·`localhost:<포트>` 가 아니면 거절합니다(DNS rebinding). 포트는 따지지 않습니다 — 다른 기기가 SSH 터널(다른 포트)로 열 수 있게. 예외는 `~/.config/edith/hosts` 의 이름뿐이고(설정 「폰 연결」 이 켤 때 더한다 — 위 「폰에서 쓰기」), 그 주소로 온 요청은 폰마다 준 기기 열쇠만 받습니다.
 - 모든 `/api` 는 열쇠 쿠키(`edith-<포트>`, `HttpOnly`, `SameSite=Strict`)가 있어야 합니다. 쿠키는 포트마다 따로라 이 기기 EDITH 와 터널로 연 다른 기기 EDITH 가 섞이지 않습니다. 열쇠는 `~/.config/edith/console.key`(600)에 있고, 바꾸려면 지우고 다시 띄웁니다.
 - 쓰기는 같은 출처에서 온 JSON `POST` 만 받습니다(CSRF). 화면은 다른 사이트의 틀에 들어가지 않습니다(`frame-ancestors 'none'`). CORS 머리는 달지 않습니다.
 - **포트를 밖으로 열지 마세요** — 공개 터널(`tailscale funnel` 등)·리버스 프록시·`0.0.0.0` 포워딩 금지. 다른 기기에서 쓰려면 「다른 기기의 EDITH 열기」(SSH 터널), 폰은 「폰에서 쓰기」(`tailscale serve` — 내 Tailscale 기기끼리만)로.
@@ -179,6 +184,8 @@ Claude Code 에는 세션끼리 주고받는 `SendMessage`(대상은 `ListAgents
 |---|---|
 | `~/.config/edith/console.key` | 화면 열쇠 |
 | `~/.config/edith/machines.json` | 다른 기기 목록(이름 → SSH 대상) — 직접 만든다 |
+| `~/.config/edith/hosts` | 허용 주소 — 설정 「폰 연결」 이 이 기기 Tailscale 이름을 더하고 뺀다 |
+| `~/.config/edith/devices.json` | 폰 연결로 붙인 기기와 기기 열쇠(600) — 설정 「폰 연결」 에서 끊는다 |
 | `~/.config/edith/runs.json` | 런 동시 수(설정 화면) |
 | `~/.config/edith/run-editor` | 런 화면 「에디터로 열기」 단추가 부를 앱 주소 꼴 한 줄(예: `myeditor://run/{id}`, `{id}` 는 런 번호) — 직접 만든다, 없으면 단추가 없다 |
 | `~/.local/share/edith/workshop/` | 공방 — 엔진·체인 폴더(`engine.json`·`actions.json`) |

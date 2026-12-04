@@ -26,6 +26,8 @@ import { closeTunnels, connectMachine, machines, openMachine, tailscalePeers } f
 import { canShoot, screenshot } from './screenshot.ts';
 import { prune, UPLOAD_KEEP, UPLOADS } from './uploads.ts';
 import { isToggle, setSetting, settings } from './settings.ts';
+import { deviceName, deviceOf, loadDevices, newCode, newDevice, readHosts, saveDevices, serveOff, serveOn, serveState, tailscale, tryCode, type Device, type Pairing } from './remote.ts';
+export { parseHosts } from './remote.ts';
 import { applyDraft, createEngine, discardDraft, ensureClaude, findClaude, listEngines, NAME, readEngine, removeEngine, ROOT as WORKSHOP, saveEngine, setSchedule, syncGuide } from './workshop.ts';
 import { scheduleList, startSchedule } from './schedule.ts';
 import { act, acted, actionsOf, dropRun, listRuns, loadRun, outputHook, pickAction, pickRequest, previewSteps, requestHook, resumeRuns, runAction, runLimit, runPicks, RUNS, runView, setRunLimit, startRun } from './runner.ts';
@@ -104,9 +106,9 @@ function restart() {
 // 그 밖에는 허용 주소(hosts)에 적은 이름만 — 폰이 tailscale serve 의 https://<기기>.<tailnet>.ts.net 으로 여는 것. 그 이름은 이 서버 포트(port)로 본다.
 export const hostPort = (host?: string, port?: number, hosts: string[] = []) =>
   host?.match(/^(?:127\.0\.0\.1|localhost):(\d{1,5})$/)?.[1] ?? (port && host && hosts.includes(host.toLowerCase().replace(/:443$/, '')) ? String(port) : null);
-// 허용 주소 — CONFIG_DIR/hosts 파일에 한 줄에 하나(예: my-mac.tail1234.ts.net). 서버가 뜰 때 한 번 읽는다(고치면 다시 켠다). 이름 꼴이 아닌 줄은 버린다
-export const parseHosts = (text: string) => text.split('\n').map(l => l.trim().toLowerCase()).filter(l => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(l));
-const readHosts = () => { try { return parseHosts(readFileSync(join(CONFIG_DIR, 'hosts'), 'utf8')); } catch { return []; } };
+// 허용 주소 — CONFIG_DIR/hosts(src/remote.ts). 서버가 뜰 때 읽고, 설정 「폰 연결」 을 켜고 끌 때 다시 읽는다
+// 이 기기 화면인지 — 127.0.0.1 · localhost 로 온 것(SSH 터널로 연 다른 기기도 여기). 아니면 허용 주소로 온 원격(폰)
+export const isLocal = (host?: string) => /^(?:127\.0\.0\.1|localhost):\d{1,5}$/.test(host ?? '');
 // 쓰기는 지금 주소와 같은 출처에서 온 것만(허용 주소는 tailscale serve 가 https 로 받는다)
 const sameOrigin = (origin: string | undefined, host: string) => origin === `http://${host}` || origin === `https://${host}`;
 
@@ -137,8 +139,11 @@ const cookieKey = (req: Pick<IncomingMessage, 'headers'>, port: string) => req.h
 
 // 열쇠·출처 검사(Host 는 그 앞에서 본다) — /api/ 는 그 포트의 열쇠 쿠키, 쓰기는 이 화면에서 온 JSON POST 만
 // (다른 사이트는 Origin 이 다르고, JSON 본문은 브라우저가 사전 확인 없이 못 보낸다). 막으면 [코드, 사유], 통과면 null.
-export function refuse(req: Pick<IncomingMessage, 'method' | 'headers'>, path: string, hp: string, key: string): [number, string] | null {
-  if (path.startsWith('/api/') && !same(cookieKey(req, hp), key)) return [401, '열쇠 없음 — 터미널에서 edith 를 다시 치면 열쇠 붙은 주소로 열린다'];
+// 이 기기 화면은 화면 열쇠(console.key), 원격(허용 주소)은 폰마다 준 기기 열쇠만 받는다. 연결 코드로 기기 열쇠를 받는 /api/pair 만 열쇠 없이.
+export function refuse(req: Pick<IncomingMessage, 'method' | 'headers'>, path: string, hp: string, key: string, devices: Device[] = []): [number, string] | null {
+  const local = isLocal(req.headers.host), c = cookieKey(req, hp);
+  if (path.startsWith('/api/') && path !== '/api/pair' && !(local ? same(c, key) : deviceOf(devices, c)))
+    return [401, local ? '열쇠 없음 — 터미널에서 edith 를 다시 치면 열쇠 붙은 주소로 열린다' : '연결 안 됨 — PC 의 EDITH 설정 「폰 연결」 에서 연결 코드를 받아 넣는다'];
   if (req.method !== 'GET' && (req.method !== 'POST' || !sameOrigin(req.headers.origin, req.headers.host ?? '') || !req.headers['content-type']?.startsWith('application/json')))
     return [403, '쓰기는 이 화면에서 온 요청만'];
   return null;
@@ -176,22 +181,64 @@ function upload(b: { name?: unknown; data?: unknown }) {
 // 화면 서버를 띄우고, 뜨면 열쇠 붙은 주소를 돌려준다. 포트가 차 있으면 그 오류(EADDRINUSE)로 끝난다 — cli 가 이미 뜬 EDITH 인지 본다.
 // runs: false(edith --no-runs) — 돌던 런 이어 가기 · 스케줄 · 공방 안내 쓰기를 하지 않는다. 같은 기기에서 다른 실행기(데스크톱 앱 등)가 같은 런 폴더를 돌릴 때 시험용으로 띄운다
 export function serve(port: number, { runs = true } = {}) {
-  const KEY = consoleKey(), HOSTS = readHosts();
+  const KEY = consoleKey();
+  let HOSTS = readHosts(), DEVICES = loadDevices(), PAIRING: Pairing | null = null;
+  // 기기 열쇠 쿠키 — 1년, 원격은 https 로만 실린다(Secure)
+  const deviceCookie = (hp: string, token: string, local: boolean) => `edith-${hp}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${local ? '' : '; Secure'}`;
+  const addDevice = (name: string) => { const d = newDevice(name); DEVICES = [...DEVICES, d]; saveDevices(DEVICES); return d; };
+  // 폰 연결 상태 — 설정 화면이 읽는다. 열쇠는 내보내지 않고, 연결 코드는 이 기기 화면에만
+  const remoteView = async (local: boolean, me?: string) => {
+    const t = await tailscale(), state = t.dns ? await serveState(t.dns, port) : 'off';
+    return { local, tailscale: t, on: state === 'ours', conflict: state === 'other', url: t.dns && state === 'ours' ? `https://${t.dns}` : null,
+      devices: DEVICES.map(({ id, name, created }) => ({ id, name, created, me: id === me })),
+      code: local && PAIRING && Date.now() < PAIRING.until ? { code: PAIRING.code, until: PAIRING.until } : null };
+  };
   const server = createServer(async (req, res) => {
     res.setHeader('x-edith', '1');   // 이미 뜬 EDITH 인지 알아보는 표시(cli)
     const hp = hostPort(req.headers.host, port, HOSTS);
     if (!hp) return reply(res, 403, 'host');
     const url = new URL(req.url ?? '/', 'http://x'), path = url.pathname;
-    // 열쇠 붙은 주소로 열면 쿠키로 남기고 주소에서 열쇠를 지운다.
+    const local = isLocal(req.headers.host);
+    // 연결 코드 붙은 주소(폰이 PC 화면의 QR 로 연다) — 맞으면 그 폰 기기 열쇠를 쿠키로 주고 주소에서 코드를 지운다
+    if (url.searchParams.has('pair') && !local) {
+      const t = tryCode(PAIRING, url.searchParams.get('pair') ?? '');
+      PAIRING = t.next;
+      if (!t.ok) return reply(res, 403, '연결 코드가 맞지 않거나 지났다 — PC 의 EDITH 설정 「폰 연결」 에서 새 코드를 받는다');
+      res.writeHead(302, { 'set-cookie': deviceCookie(hp, addDevice(deviceName(req.headers['user-agent'])).token, local), location: '/' });
+      return res.end();
+    }
+    // 열쇠 붙은 주소로 열면 쿠키로 남기고 주소에서 열쇠를 지운다. 원격(폰)은 화면 열쇠를 받지 않는다 — 연결 코드로
     if (url.searchParams.has('key')) {
+      if (!local) return reply(res, 403, '원격 주소로는 화면 열쇠를 받지 않는다 — PC 의 EDITH 설정 「폰 연결」 의 연결 코드로 연다');
       if (!same(url.searchParams.get('key') ?? '', KEY)) return reply(res, 403, '열쇠가 맞지 않다');
       res.writeHead(302, { 'set-cookie': `edith-${hp}=${KEY}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`, location: '/' });
       return res.end();
     }
-    const no = refuse(req, path, hp, KEY);
+    const no = refuse(req, path, hp, KEY, DEVICES);
     if (no) return reply(res, ...no);
     const fail = (e: unknown) => reply(res, 409, firstLine(e));
     try {
+      // 폰 연결 — 연결 코드를 넣어 기기 열쇠 받기(원격에서, 열쇠 없이), 상태 읽기, 켜기 · 끄기 · 코드 · 기기 끊기(이 기기 화면에서만)
+      if (path === '/api/pair' && req.method === 'POST') {
+        if (local) return reply(res, 400, '이 기기 화면은 연결 코드가 필요 없다');
+        const b = await body(req) as { code?: unknown; name?: unknown }, t = tryCode(PAIRING, typeof b.code === 'string' ? b.code : '');
+        PAIRING = t.next;
+        if (!t.ok) return reply(res, 403, '연결 코드가 맞지 않거나 지났다 — PC 화면에서 새 코드를 받는다');
+        const d = addDevice(typeof b.name === 'string' && b.name.trim() ? b.name : deviceName(req.headers['user-agent']));
+        res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': deviceCookie(hp, d.token, local) });
+        return res.end(JSON.stringify({ ok: true }));
+      }
+      if (path === '/api/remote' && req.method === 'GET') return reply(res, 200, await remoteView(local, deviceOf(DEVICES, cookieKey(req, hp))?.id));
+      if (path === '/api/remote' && req.method === 'POST') {
+        if (!local) return reply(res, 403, '폰 연결은 PC 화면에서만 바꾼다');
+        const b = await body(req) as { op?: unknown; id?: unknown };
+        if (b.op === 'on') { await serveOn(port); HOSTS = readHosts(); }
+        else if (b.op === 'off') { await serveOff(port); HOSTS = readHosts(); PAIRING = null; }
+        else if (b.op === 'code') PAIRING = newCode();
+        else if (b.op === 'drop' && typeof b.id === 'string') { DEVICES = DEVICES.filter(d => d.id !== b.id); saveDevices(DEVICES); }
+        else return reply(res, 400, 'op 는 on · off · code · drop');
+        return reply(res, 200, await remoteView(local));
+      }
       if (path === '/api/events') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
         res.write(':\n\n');

@@ -151,8 +151,9 @@ export function parsePeers(json: string): Peer[] {
     return peers.filter(p => p.DNSName).map(p => ({ host: p.HostName ?? '', dns: p.DNSName!.replace(/\.$/, ''), os: p.OS ?? '', online: !!p.Online }));
   } catch { return []; }
 }
+export const TAILSCALE_BINS = ['tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale', 'C:\\Program Files\\Tailscale\\tailscale.exe'];
 export function tailscalePeers() {
-  for (const bin of ['tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale', 'C:\\Program Files\\Tailscale\\tailscale.exe']) {
+  for (const bin of TAILSCALE_BINS) {
     const r = spawnSync(bin, ['status', '--json'], { encoding: 'utf8', timeout: 5000 });
     if (r.status === 0) return parsePeers(r.stdout);
   }

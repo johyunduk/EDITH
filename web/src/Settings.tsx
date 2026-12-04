@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { get, post, useView } from './api.ts';
 import { THEMES, type Theme } from './theme.ts';
+import { RemoteSection } from './Remote.tsx';
 
 export function SettingsPage({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => void }) {
   const view = useView().data;
@@ -29,6 +30,9 @@ export function SettingsPage({ theme, setTheme }: { theme: Theme; setTheme: (t: 
               </button>
             ))}
           </div>
+        </Section>
+        <Section title="폰 연결" note="밖에서 폰으로 이 EDITH 를 연다 — Tailscale">
+          <RemoteSection />
         </Section>
         <Section title="런" note="공방 엔진 · 체인을 돌리는 런">
           <RunLimit />
