@@ -89,7 +89,7 @@ main() {
   codex    # 로그인
   edith    # herdr 서버가 꺼져 있으면 띄우고 화면을 브라우저로 연다 — 다음부터는 edith 만
 
-  선택: Claude 사용량 칩 — README 「사용량 칩」 처럼 statusLine 을 $dir/extras/statusline.sh 로
+  선택: Claude 사용량 칩 — docs/reference.md 「사용량 칩」 처럼 statusLine 을 $dir/extras/statusline.sh 로
 EOF
 }
 

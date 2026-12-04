@@ -7,7 +7,7 @@
 # Run from a checkout and EDITH is built there; otherwise $env:EDITH_REPO (default: this repo) is cloned to $env:EDITH_DIR (default ~\.edith).
 # In your own copy (template or fork), change only the default repo URL below.
 # This file stays ASCII: Windows PowerShell 5.1 reads a BOM-less .ps1 in the ANSI code page and would mangle anything else.
-# ponytail: not yet run on a real Windows machine. If a step fails, follow the manual install in the README.
+# ponytail: not yet run on a real Windows machine. If a step fails, follow the manual install in docs/reference.md.
 
 function Step($m) { Write-Host "`n==> $m" -ForegroundColor Cyan }
 function Have($c) { [bool](Get-Command $c -ErrorAction SilentlyContinue) }
@@ -102,7 +102,7 @@ function Main {
   codex    # sign in
   edith    # starts the herdr server if needed and opens EDITH in your browser; next time just edith
 
-  Optional: Claude usage chips, see "Usage chips" in the README (needs sh from Git Bash, jq and bc).
+  Optional: Claude usage chips, see "사용량 칩" in docs/reference.md (needs sh from Git Bash, jq and bc).
 '@
 }
 

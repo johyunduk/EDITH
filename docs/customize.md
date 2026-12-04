@@ -152,7 +152,7 @@ if (req.method === 'POST' && path === '/api/note') {
 
 ### 답 태그 — 답을 색 상자로
 
-에이전트 답에 아래 꼴의 인용문이 있으면 대화 칸이 색 상자로 그립니다(터미널 · GitHub 에서는 그냥 인용문). 이 꼴은 함께 설치되는 Claude 플러그인 `answer-order` 가 Claude 의 시스템 프롬프트에 붙여 알려 줍니다 — 꼴을 바꾸려면 `plugins/answer-order/rules.md`(README 「답을 결론부터」).
+에이전트 답에 아래 꼴의 인용문이 있으면 대화 칸이 색 상자로 그립니다(터미널 · GitHub 에서는 그냥 인용문). 이 꼴은 함께 설치되는 Claude 플러그인 `answer-order` 가 Claude 의 시스템 프롬프트에 붙여 알려 줍니다 — 꼴을 바꾸려면 `plugins/answer-order/rules.md`([자세히](reference.md) 「답을 결론부터」).
 
 ```
 > [!결론]
@@ -177,4 +177,4 @@ if (req.method === 'POST' && path === '/api/note') {
 
 ## 지켜야 할 보안
 
-이 화면은 내 터미널에 키를 보낼 수 있습니다. [`AGENTS.md`](../AGENTS.md) 「지켜야 하는 것」 의 규칙(127.0.0.1 에만, Host 확인, 열쇠 쿠키, 같은 출처 JSON POST, 파일은 정해 둔 폴더만)을 약하게 만드는 수정은 위험을 알고 할 때만 합니다. 다른 기기에서 보고 싶으면 서버를 밖으로 열지 말고 SSH 터널(README 「다른 기기의 EDITH 열기」)을 씁니다.
+이 화면은 내 터미널에 키를 보낼 수 있습니다. [`AGENTS.md`](../AGENTS.md) 「지켜야 하는 것」 의 규칙(127.0.0.1 에만, Host 확인, 열쇠 쿠키, 같은 출처 JSON POST, 파일은 정해 둔 폴더만)을 약하게 만드는 수정은 위험을 알고 할 때만 합니다. 다른 기기에서 보고 싶으면 서버를 밖으로 열지 말고 SSH 터널([자세히](reference.md) 「다른 기기의 EDITH 열기」)을 씁니다.
