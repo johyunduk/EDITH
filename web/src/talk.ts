@@ -2,20 +2,31 @@
 
 // 답 태그 — 답에 남는 인용문 표시. `> [!결론]` 줄 다음에 `> ` 로 이어지는 줄이 내용이다. EDITH 는 색 상자로 그리고, 다른 화면(터미널 · GitHub)에서는 그냥 인용문으로 보인다.
 // 답을 이렇게 쓰게 하려면 Claude 에게 규칙(CLAUDE.md 등)으로 알려 준다 — 쓰는 법은 docs/customize.md 「답 태그」.
-export const TAGS = ['결론', '할 일', '주의', '확인 못 함', '커밋'] as const;
+// 해결 방안 — 짚은 문제마다 고칠 방향. 프로토타입 — Claude 가 만든 HTML 파일, 줄마다 경로 하나(protoPaths).
+export const TAGS = ['결론', '할 일', '주의', '확인 못 함', '커밋', '해결 방안', '프로토타입'] as const;
 export type Tag = typeof TAGS[number];
-export type Part = { tag?: Tag; text: string };
+// card — 닫힌 ```a2ui 블록 안의 글(A2UI 메시지, a2ui.ts). 화면이 카드로 그리고 나머지 글은 접는다(코웍 · 데스크톱 앱과 같게)
+export type Part = { tag?: Tag; text: string; card?: true };
 
 const tagOf = (line: string) => {
   const m = line.trim().match(/^>\s*\[!(.+)\]$/);
   return m && (TAGS as readonly string[]).includes(m[1]) ? m[1] as Tag : undefined;
 };
 
-// 답을 태그 상자와 나머지 마크다운으로 나눈다. 코드 블록 안의 태그 모양 줄은 글로 둔다. 태그가 없으면 원래 글 하나 그대로.
+// 답을 태그 상자 · 카드 블록과 나머지 마크다운으로 나눈다. 코드 블록 안의 태그 모양 줄은 글로 둔다. 태그 · 카드가 없으면 원래 글 하나 그대로.
+// 닫는 ``` 가 없는 ```a2ui 는 글로 둔다(쓰는 중인 답).
 export function answerParts(text: string): Part[] {
   const parts: Part[] = [], lines = text.split('\n');
   let rest = '', fence = false;
   for (let i = 0; i < lines.length; i++) {
+    const end = !fence && lines[i].trim() === '```a2ui' ? lines.findIndex((l, j) => j > i && l.trim() === '```') : -1;
+    if (end > 0) {
+      if (rest.trim()) parts.push({ text: rest });
+      rest = '';
+      parts.push({ card: true, text: lines.slice(i + 1, end).join('\n') });
+      i = end;
+      continue;
+    }
     const tag = fence ? undefined : tagOf(lines[i]);
     if (!tag) {
       if (lines[i].trimStart().startsWith('```')) fence = !fence;
@@ -32,6 +43,9 @@ export function answerParts(text: string): Part[] {
   if (rest.trim()) parts.push({ text: rest });
   return parts;
 }
+
+// 프로토타입 상자의 파일 경로들 — 줄마다 하나, 목록 표시(- )와 감싼 ` 는 뗀다. ~/ 는 서버가 홈으로 푼다.
+export const protoPaths = (body: string) => body.split('\n').map(l => l.trim().replace(/^- /, '').trim().replace(/^`+|`+$/g, '').trim()).filter(Boolean);
 
 // 커밋 상자의 레포 한 묶음 — 머리줄(원격 레포 이름 · 작업 폴더)과 단계(커밋 · 머지 · 푸시, 단계마다 줄들).
 export type CommitGroup = { name: string; path: string; steps: { label: string; lines: string[] }[] };

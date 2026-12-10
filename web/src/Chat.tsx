@@ -3,7 +3,7 @@ import { Fragment, memo, useEffect, useLayoutEffect, useReducer, useRef, useStat
 import { useQuery } from '@tanstack/react-query';
 import { get, type HPane } from './api.ts';
 import { Empty, Icon } from './ui.tsx';
-import { Answer } from './Answer.tsx';
+import { Answer, hasCard } from './Answer.tsx';
 import { answerOf, asideRows, cardRect, type Rect } from './talk.ts';
 import { Ansi } from './ansi.tsx';
 import { guardCard, mainPush, parseMenu, warnAsk, type Menu } from './screenMenu.ts';
@@ -262,7 +262,7 @@ function FloatCard({ asked, said, working, wait, marked, onDown, onUnpin, onClos
         <button onClick={onClose} title="카드 닫기" aria-label="카드 닫기" className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><Icon className="size-3.5"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></Icon></button>
       </div>
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3.5 py-2.5">
-        {said.map((it, i) => <Answer key={i} text={it.text} />)}
+        {said.map((it, i) => <Answer key={i} text={it.text} t={it.t} />)}
         {(!said.length || working) && <p className="text-xs text-muted-foreground">{wait}</p>}
       </div>
       <div onPointerDown={grab(true)} onPointerMove={move} onPointerUp={drop} onPointerCancel={drop} title="끌어서 크기 바꾸기"
@@ -313,7 +313,8 @@ const ChatItem = memo(function ChatItem({ it, agent, tools, k }: { it: Item; age
       <div className="mb-0.5 text-[0.6875rem] font-semibold text-primary">{it.from ?? '다른 Claude 세션'} 에게서 받은 메시지</div>{it.text}
     </div>
   );
-  if (it.kind === 'text') return <div data-key={k} className="flex gap-3"><Avatar agent={agent} /><div className="min-w-0 flex-1"><div className="w-fit max-w-full rounded-2xl rounded-tl-md bg-muted/70 px-3.5 py-2.5"><Answer text={it.text} /></div></div></div>;
+  // 카드 답은 말풍선 바탕 없이 카드를 폭 그대로(폰에서 좁아지지 않게)
+  if (it.kind === 'text') return <div data-key={k} className="flex gap-3"><Avatar agent={agent} /><div className="min-w-0 flex-1"><div className={hasCard(it.text) ? 'max-w-full' : 'w-fit max-w-full rounded-2xl rounded-tl-md bg-muted/70 px-3.5 py-2.5'}><Answer text={it.text} t={it.t} /></div></div></div>;
   if (it.kind === 'out') return <div data-key={k} className="ml-9"><Ansi text={it.text} /></div>;
   // 도구 줄(Bash·Write…)은 「도구」 를 켰을 때만 — 꺼도 대화인 선택 질문·다른 세션에 보낸 말, 막힌 줄(빨강)은 남긴다
   if (!tools && !it.blocked && !/^(질문|SendMessage) /.test(it.text)) return null;

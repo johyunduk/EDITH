@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answerOf, answerParts, asideRows, cardRect, commitGroups, commitSegs } from '../web/src/talk.ts';
+import { answerOf, answerParts, asideRows, cardRect, commitGroups, commitSegs, protoPaths } from '../web/src/talk.ts';
 
 test('답 태그 — 색 상자와 마크다운으로 나눈다', () => {
   assert.deepEqual(answerParts('고쳤다\n- 두 군데'), [{ text: '고쳤다\n- 두 군데' }]);
@@ -14,6 +14,19 @@ test('답 태그 — 색 상자와 마크다운으로 나눈다', () => {
   // 코드 블록 안 · 모르는 태그 · 그냥 인용문은 글로 둔다
   const plain = '```\n> [!결론]\n```\n> [!NOTE]\n> 그냥 인용';
   assert.deepEqual(answerParts(plain), [{ text: plain }]);
+});
+
+test('카드 블록 · 프로토타입 — 닫힌 ```a2ui 만 카드로, 프로토타입은 줄마다 경로', () => {
+  const text = '> [!결론]\n> 답\n\n> [!프로토타입]\n> ~/p/a/v1.html\n> - `~/p/a/v2.html`\n\n```a2ui\n{"x":1}\n```\n';
+  assert.deepEqual(answerParts(text), [
+    { tag: '결론', text: '답' },
+    { text: '\n' }, { tag: '프로토타입', text: '~/p/a/v1.html\n- `~/p/a/v2.html`' },
+    { text: '\n' }, { card: true, text: '{"x":1}' },
+  ].filter(p => p.text.trim()));
+  assert.deepEqual(protoPaths('~/p/a/v1.html\n- `~/p/a/v2.html`\n'), ['~/p/a/v1.html', '~/p/a/v2.html']);
+  // 닫히지 않은 블록(쓰는 중) · 다른 코드 블록 안은 글로
+  assert.deepEqual(answerParts('```a2ui\n{"x":1}'), [{ text: '```a2ui\n{"x":1}' }]);
+  assert.deepEqual(answerParts('```\n```a2ui\n```\n'), [{ text: '```\n```a2ui\n```\n' }]);
 });
 
 test('커밋 상자 — 레포마다 묶고 이름 없는 줄은 앞 단계에', () => {

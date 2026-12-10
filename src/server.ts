@@ -34,6 +34,7 @@ import { act, acted, actionsOf, dropRun, listRuns, loadRun, outputHook, pickActi
 import { formOf, jobOf, parseStart, startJob, stopJob } from './outputActs.ts';
 import { repoDiff, repoStatus } from './repos.ts';
 import { listOutputs, readOutput } from './outputs.ts';
+import { protoFile, protoInfo } from './proto.ts';
 import { livePort, stream } from './live.ts';
 import { runAnalysis } from './analysis.ts';
 import { answerRequest, listRequests, readRequest, REQ_ID, REQUESTS } from './requests.ts';
@@ -44,7 +45,8 @@ import { withAgenda } from './agenda.ts';
 import { readSettings, saveSettings, settingsPages } from './engineSettings.ts';
 
 const WEB = join(REPO, 'web', 'dist');
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.json': 'application/json', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf' };
 
 // 실시간 갱신(SSE) — herdr 상태가 바뀌면 herdr. 화면이 그때 목록을 다시 받는다.
 // 이벤트 구독(herdr.ts watch)으로 — 이벤트가 오면 스냅샷을 떠서 달라졌을 때만 알린다. 몰려 오면 100ms 안의 것을 한 번으로 묶는다.
@@ -606,7 +608,16 @@ export function serve(port: number, { runs = true } = {}) {
         return await Promise.resolve().then(() => tb[2] === 'ratio' ? ratio(tb[1], b.path, b.ratio) : renameTab(tb[1], b.label))
           .then(() => reply(res, 200, { ok: true }), fail);
       }
+      // 프로토타입 상자의 파일 상태 · 주소(src/proto.ts)
+      if (path === '/api/proto' && req.method === 'GET') return reply(res, 200, protoInfo(KEY, url.searchParams.getAll('path')));
       if (req.method === 'POST' || path.startsWith('/api/')) return reply(res, 404, '없음');
+      // 프로토타입 파일 — 열쇠 쿠키 대신 주소의 서명으로. 스크립트는 sandbox 로 이 화면과 다른 출처에서 돈다(EDITH API 를 못 부른다)
+      const pf = path.match(/^\/proto\/([\w-]+\.[\w-]+)\/(.+)$/), pfile = pf ? protoFile(KEY, pf[1], decodeURIComponent(pf[2])) : undefined;
+      if (pf && !pfile) return reply(res, 404, '없는 파일');
+      if (pfile) {
+        res.writeHead(200, { 'content-type': TYPES[extname(pfile)] ?? 'application/octet-stream', 'cache-control': 'no-store', 'content-security-policy': "sandbox allow-scripts allow-forms allow-popups allow-modals; frame-ancestors 'self'" });
+        return res.end(readFileSync(pfile));
+      }
       // 화면 — 빌드한 web/dist. 없는 경로는 index.html(화면 안 주소).
       const f = resolve(WEB, `.${decodeURIComponent(path)}`);
       const file = f.startsWith(WEB + sep) && existsSync(f) && statSync(f).isFile() ? f : join(WEB, 'index.html');
