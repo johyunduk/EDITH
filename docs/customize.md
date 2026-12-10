@@ -75,7 +75,7 @@ git merge upstream/main     # 템플릿으로 만든 레포는 처음 한 번 --
 | `web/src/index.css` | 색·글꼴(밝은·어두운 화면 변수) |
 | `web/public/favicon.svg` | 브라우저 탭 아이콘 — `web/index.html`에서 연결, 빌드하면 `web/dist/favicon.svg`로 복사 |
 | `install.sh` · `install.ps1` | 설치 스크립트(macOS·Linux / Windows) |
-| `plugins/` · `.claude-plugin/marketplace.json` | Claude Code 플러그인(mod) — `rc-keepalive`(끊긴 Remote Control 다시 켜기), `commit-guard`(git commit·push 전에 묻기), `peer-message`(Claude 끼리는 SendMessage), `answer-order`(답을 결론부터 · 태그 인용문으로). 레포가 마켓플레이스 `edith` |
+| `plugins/` · `.claude-plugin/marketplace.json` | Claude Code 플러그인(mod) — `rc-keepalive`(끊긴 Remote Control 다시 켜기), `commit-guard`(git commit·push 전에 묻기), `peer-message`(Claude 끼리는 SendMessage), `answer-order`(답을 결론부터 · 태그 인용문으로), `answer-cards`(답 끝 카드 — 부품 목록은 `web/public/a2ui-catalog.md`). 레포가 마켓플레이스 `edith` |
 | `workshop/engine-skill.md` | 공방 Claude 의 만들기 스킬(체인 · 엔진) — 묻기 · 노드 나누기 · 스킬 쓰기 · 초안(`draft.json`). 공방 폴더 `CLAUDE.md` 가 이 파일을 경로로 가리킨다(플러그인 아님 — 공방에서만 쓴다) |
 
 ## 흔한 수정

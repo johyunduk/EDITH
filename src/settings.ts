@@ -3,8 +3,8 @@
 // ponytail: Windows 에서 npm 으로 깐 claude(.cmd)는 셸 없이 못 띄운다 — 네이티브 설치(claude.exe)만 된다
 import { sh } from './sh.ts';
 
-// 커밋 지킴이(git commit·push 전에 묻기), Claude 끼리는 SendMessage
-export const PLUGINS = { commitGuard: 'commit-guard@edith', peerMessage: 'peer-message@edith' } as const;
+// 커밋 지킴이(git commit·push 전에 묻기), Claude 끼리는 SendMessage, 답 끝에 카드 붙이기
+export const PLUGINS = { commitGuard: 'commit-guard@edith', peerMessage: 'peer-message@edith', answerCards: 'answer-cards@edith' } as const;
 export type Toggle = keyof typeof PLUGINS;
 export const isToggle = (k: string): k is Toggle => Object.hasOwn(PLUGINS, k);
 

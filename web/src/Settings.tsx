@@ -99,12 +99,14 @@ function RunLimit() {
 }
 
 // EDITH 가 함께 까는 Claude 플러그인 — 켜고 끄면 떠 있는 Claude 세션도 다음 호출부터 따른다.
-type Toggle = 'commitGuard' | 'peerMessage';
+type Toggle = 'commitGuard' | 'peerMessage' | 'answerCards';
 const TOGGLES: { key: Toggle; plugin: string; title: string; desc: ReactNode }[] = [
   { key: 'commitGuard', plugin: 'commit-guard', title: '커밋·push 전에 묻기',
     desc: <>켜면 Claude 가 <code>git commit</code>·<code>git push</code> 를 하기 전에 매번 「실행 / 막기」 를 묻는다 — auto 모드·허용 규칙이어도. 끄면 Claude Code 의 보통 권한 확인대로 한다.</> },
   { key: 'peerMessage', plugin: 'peer-message', title: 'Claude 끼리는 SendMessage 로 보내기',
     desc: <>켜면 Claude 가 다른 Claude 세션에 herdr 로 글을 치려 할 때 막고 <code>SendMessage</code> 로 보내게 한다 — 받는 쪽에서 사용자 지시와 구분되고, 승인 창에 끼어들지 않는다. Codex·셸 pane, 슬래시 명령·키 입력은 herdr 그대로.</> },
+  { key: 'answerCards', plugin: 'answer-cards', title: '답 끝에 카드 붙이기',
+    desc: <>켜면 Claude 가 구성·흐름·숫자가 결론인 답 끝에 <code>```a2ui</code> 카드 블록을 붙이고, 대화 화면이 그 답을 카드로 그린다. 끄면 글로만 답한다 — 터미널에서만 쓸 때. 쓰는 부품은 이 기기에 설치된 EDITH 앱·브라우저 EDITH 가 둘 다 그리는 것만.</> },
 ];
 
 function PluginToggles() {

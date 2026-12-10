@@ -1,0 +1,13 @@
+{
+  "name": "answer-cards",
+  "version": "0.1.0",
+  "description": "구성 · 흐름 · 숫자가 결론인 답 끝에 A2UI 카드 블록을 붙이게 한다 — EDITH 가 카드로 그린다. 카드 규칙과, 이 기기에 설치된 EDITH 화면이 그리는 부품 목록(카탈로그)을 시스템 프롬프트 끝에 붙인다",
+  "userConfig": {
+    "enabled": {
+      "type": "boolean",
+      "title": "답 끝에 카드 붙이기",
+      "description": "켜면 Claude 가 구성 · 흐름 · 숫자가 결론인 답 끝에 카드 블록을 붙이고, EDITH 가 그 답을 카드로 그린다. 끄면 글로만 답한다(터미널에서만 쓸 때).",
+      "default": true
+    }
+  }
+}

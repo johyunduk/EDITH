@@ -21,7 +21,7 @@ README 에서 뺀 자세한 내용 — 설치 과정, 막힐 때, 동작 방식,
 4. herdr 스킬(`herdr --skill`) → `~/.agents/skills/herdr`(Codex), `~/.claude/skills/herdr`(Claude — 링크, Windows 는 복사본)
 5. Claude Code·herdr 가 깔린 `~/.local/bin` 이 PATH 에 없으면 셸 설정(`~/.zshrc` 등, Windows 는 사용자 PATH)에 넣음
 6. EDITH 를 `~/.edith`(또는 `EDITH_DIR`)에 받고 `npm install` → `npm run build` → `npm link`
-7. 그 체크아웃을 Claude 플러그인 마켓플레이스로 더하고(`claude plugin marketplace add <체크아웃>`) `rc-keepalive@edith`·`commit-guard@edith`·`peer-message@edith`·`answer-order@edith` 설치
+7. 그 체크아웃을 Claude 플러그인 마켓플레이스로 더하고(`claude plugin marketplace add <체크아웃>`) `rc-keepalive@edith`·`commit-guard@edith`·`peer-message@edith`·`answer-order@edith`·`answer-cards@edith` 설치
 
 `edith` 는 alias 가 아니라 `npm link` 가 npm 전역 bin(macOS·Linux 는 Homebrew·nvm 의 bin, Windows 는 `%APPDATA%\npm`)에 만든 명령입니다. 셸 설정 없이 새 터미널에서 바로 되고, nvm 으로 Node 판을 바꾸면 그 판에서 `edith setup` 을 한 번 돌립니다.
 
@@ -165,6 +165,14 @@ Claude Code 에는 세션끼리 주고받는 `SendMessage`(대상은 `ListAgents
 - [`rules.md`](../plugins/answer-order/rules.md) 를 Claude 의 시스템 프롬프트 끝에 붙입니다(모듈 훅 — Windows · macOS 같게, 압축 뒤에도 그대로). 모델 호출은 없습니다.
 - 한 세션에서만 그만두려면 Claude 에게 「답순서 꺼」. 통째로 빼려면 `claude plugin disable answer-order@edith`.
 - 꼴을 바꾸려면 `rules.md` 를 고치고 `plugin.json` 버전을 올린 뒤 `claude plugin update answer-order@edith` — 새 세션부터 씁니다.
+
+## 답 끝 카드
+
+[`plugins/answer-cards`](../plugins/answer-cards) 는 구성 · 흐름 · 숫자가 결론인 답 끝에 ```` ```a2ui ```` 카드 블록(A2UI v1.0)을 붙이게 하는 mod 입니다. 대화 화면이 그 답을 카드로 그립니다. 설치기가 함께 깔고, 설정 화면 「Claude」 칸의 「답 끝에 카드 붙이기」로 끕니다.
+
+- 카드 규칙([`rules.md`](../plugins/answer-cards/rules.md))과 카탈로그(쓸 수 있는 부품 목록)를 시스템 프롬프트 끝에 붙입니다.
+- 카탈로그는 이 기기에 설치된 화면에서 읽습니다 — 브라우저 EDITH 는 `web/dist/a2ui-catalog.md`(정본 `web/public/a2ui-catalog.md`, 빌드가 옮긴다), EDITH 앱은 `EDITH.app` 안. 둘 다 있으면 두 파일에 다 있는 줄만 붙여, 한쪽만 그리는 부품은 쓰지 않습니다. 하나도 없으면 아무것도 붙이지 않습니다.
+- 부품을 더하면 `web/src/a2ui.ts` 와 `web/public/a2ui-catalog.md` 를 같이 고칩니다(`src/a2uiCatalog.test.ts` 가 막는다).
 
 ## 보안
 

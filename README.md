@@ -49,6 +49,7 @@ Set-ExecutionPolicy -Scope Process Bypass -Force; irm https://raw.githubusercont
 ## 함께 깔리는 Claude 플러그인
 
 - **answer-order** — Claude 가 답을 결론부터, EDITH 가 색 상자로 그리는 꼴로 쓰게 합니다.
+- **answer-cards** — 구성 · 흐름 · 숫자가 결론인 답 끝에 카드 블록을 붙이게 합니다. EDITH 가 카드로 그립니다(설정에서 끔).
 - **commit-guard** — Claude 가 `git commit` · `git push` 를 하기 전에 매번 묻습니다(설정에서 끔).
 - **peer-message** — Claude 끼리 말을 넘길 때 herdr 대신 `SendMessage` 를 쓰게 합니다(설정에서 끔).
 - **rc-keepalive** — 켜 둔 Remote Control 이 끊기면 다시 켭니다.
