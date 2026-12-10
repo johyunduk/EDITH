@@ -3,6 +3,8 @@
 // 브라우저 EDITH(edith 마켓으로 걸린 EDITH 폴더의 web/dist — npm run build 가 넣는다).
 // 둘 다 있으면 두 파일에 다 있는 줄만 — 한쪽만 그리는 부품을 쓰면 다른 쪽 화면에 「모르는 부품」 이 뜬다(그래서 두 파일의 같은 부품 줄은 글자까지 같게 둔다).
 // 카탈로그가 하나도 없으면(카드를 그릴 화면이 없으면) 아무것도 붙이지 않는다. 못 읽으면 붙이지 않고 그대로(깨지면 열린다).
+// 대장간 부품(EDITH 앱 「대장간」 에서 승인한 것 — ~/.local/share/edith/forge-catalog.md, 앱이 쓴다)은 그 뒤에 붙인다.
+// shortcut: 대장간 부품은 EDITH 앱만 그린다(브라우저 EDITH 는 아직 「모르는 부품」) — 브라우저 EDITH 가 그리게 되면 거기서도 같은 파일을 읽는다.
 
 export const SECTION_ID = 'answer-cards:rules'
 
@@ -27,14 +29,14 @@ async function enabled($: any) {
   return (row ? row.value : loaded) !== false
 }
 
-async function catalogs($: any): Promise<[string | null, string | null]> {
+async function catalogs($: any): Promise<[string | null, string | null, string | null]> {
   const read = (path: string) => $.fs.read(path).then(String).catch(() => null)
   const home = ((await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE')) ?? '').replace(/[\\/]$/, '')
   const app = await read(`${home}/Applications/EDITH.app/Contents/Resources/a2ui-catalog.md`)
   const markets = await read(`${home}/.claude/plugins/known_marketplaces.json`)
   let at: string | undefined
   try { at = markets ? JSON.parse(markets).edith?.installLocation : undefined } catch { at = undefined }
-  return [app, at ? await read(`${at}/web/dist/a2ui-catalog.md`) : null]
+  return [app, at ? await read(`${at}/web/dist/a2ui-catalog.md`) : null, await read(`${home}/.local/share/edith/forge-catalog.md`)]
 }
 
 export function register(on: any, options: { enabled?: boolean } = {}) {
@@ -43,7 +45,9 @@ export function register(on: any, options: { enabled?: boolean } = {}) {
     const r = await next(e)
     // `--bare` 의 한 줄 프롬프트에는 끼우지 않는다
     if ((e.traits ?? []).includes('bare') || !(await enabled($))) return r
-    const catalog = shared(...(await catalogs($)))
+    const [app, web, forge] = await catalogs($)
+    const base = shared(app, web)
+    const catalog = base && forge?.trim() ? `${base}\n\n${forge.trim()}` : base
     const rules = catalog ? String(await $.fs.read(`${$.plugin.root}/rules.md`).catch(() => '')).trim() : ''
     return { sections: withCards(r.sections, rules ? `${rules}\n\n${catalog}` : '') }
   })

@@ -69,3 +69,16 @@ test('끄면 안 붙인다', { options: { enabled: false } }, async ($: any, on:
   const r = await $.prompt.compose(COMPOSE)
   expect(r.sections.map((s: any) => s.id)).toEqual(['intro'])
 })
+
+test('대장간에서 승인한 부품 줄은 카탈로그 뒤에', async ($: any, on: any) => {
+  const FORGE = '대장간 부품(이 기기에서 승인한 것)\n- heidi.funnel{steps} — 깔때기\n'
+  machine(on, { ...INSTALLED, '/u/.local/share/edith/forge-catalog.md': FORGE })
+  const r = await $.prompt.compose(COMPOSE)
+  expect(r.sections[1].text).toBe(`카드 규칙\n\n${BOTH}\n\n${FORGE.trim()}`)
+})
+
+test('대장간 카탈로그만 있고 EDITH 화면이 없으면 아무것도 안 붙인다', async ($: any, on: any) => {
+  machine(on, { 'answer-cards/rules.md': '카드 규칙', '/u/.local/share/edith/forge-catalog.md': '- heidi.funnel{steps}' })
+  const r = await $.prompt.compose(COMPOSE)
+  expect(r.sections.map((s: any) => s.id)).toEqual(['intro'])
+})
