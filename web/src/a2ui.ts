@@ -1,5 +1,6 @@
 // @ts-nocheck — 코웍 허브 A2UI 그리기를 그대로 옮긴 것(gada-agent c01daab web/api/index.html 의 a2Parse · A2C · a2Draw · Chart). 코웍이 바뀌면 이 덩어리를 다시 베낀다.
 // 뺀 것: 시험지 부품(Question · PickRow · SubmitBar)과 누름을 에이전트에게 되돌리는 길(a2Act) — EDITH 는 보기만 한다. Segmented · Button 은 보이기만.
+// 부품을 더하거나 빼면 web/public/a2ui-catalog.md 도 같이 고친다(src/a2uiCatalog.test.ts 가 막는다) — 빌드하면 web/dist 로 가고, 답 규칙 훅이 그 파일을 Claude 에게 붙인다.
 // 글은 모두 esc 를 거쳐 HTML 글로 만든다(링크는 https · 같은 서버 경로만). 쓰는 곳: Answer.tsx 의 A2Card.
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const A2BAD=new Set(['__proto__','prototype','constructor']),a2Arr=x=>Array.isArray(x)?x:[],a2N=v=>typeof v==='number'?v.toLocaleString('ko-KR'):String(v??'');
