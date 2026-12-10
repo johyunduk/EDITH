@@ -18,6 +18,7 @@ import { refWarnings } from './refs.ts';
 import { livePort } from './live.ts';
 import { readSummary } from './runSummary.ts';
 import { readRefs } from './repos.ts';
+import { runsElsewhere } from './ultron.ts';
 import { BRANCH, check, NAME, readEngine, ROOT as WORKSHOP, type Engine, type SkillRef } from './workshop.ts';
 
 // 엔진 브랜치(feature/edith-engine)의 runs/ 와 섞이지 않게 따로 둔다
@@ -554,6 +555,7 @@ const busy = () => ids().filter(i => { const s = loadRun(i)?.state; return s ===
 let ownPort = 0;
 // 자리가 난 만큼 줄의 런을 시작한다(먼저 온 것부터 — 시험 런 번호가 따로라 번호 대신 시작한 때 순)
 export function startQueued() {
+  if (runsElsewhere) return;   // 런은 Ultron 앱이 돌린다(edith --no-runs — src/ultron.ts)
   let free = runLimit() - busy();
   for (const r of ids().flatMap(i => loadRun(i) ?? []).filter(x => x.state === 'queued').sort((a, b) => a.created - b.created)) {
     if (free <= 0) break;

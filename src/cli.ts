@@ -11,7 +11,7 @@ import { allowedEnv } from './env.ts';
 
 const USAGE = `사용: edith [serve] [--port N] [--no-open]   herdr 확인·시작 → 화면 서버(127.0.0.1, 기본 4320) → 브라우저
       edith --no-herdr                         herdr 를 확인·시작하지 않고 화면만 — 다른 기기의 EDITH 를 열 때(이 기기 herdr 없이)
-      edith --no-runs                          돌던 런 이어 가기 · 스케줄을 하지 않는다 — 같은 기기에서 다른 실행기가 같은 런 폴더를 돌릴 때(시험용)
+      edith --no-runs                          런을 돌리지 않는다(이어 가기 · 스케줄 · 줄 선 런) — 런 단추는 Ultron 앱에 넘긴다(앱 「폰 연결」 이 띄운다)
       edith update [--port N]                  받기(git pull)·화면 빌드 → 떠 있는 EDITH 를 새 코드로 다시 켜기
       edith setup                              설치 스크립트 다시 — 빠진 도구 설치, herdr 통합·스킬, 화면 빌드
       edith connect [이름 user@host]           다른 기기 잇기 — SSH 키 등록·machines.json(인자 없으면 Tailscale 기기에서 고른다)

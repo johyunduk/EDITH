@@ -27,6 +27,7 @@ import { canShoot, screenshot } from './screenshot.ts';
 import { prune, UPLOAD_KEEP, UPLOADS } from './uploads.ts';
 import { isToggle, setSetting, settings } from './settings.ts';
 import { deviceName, deviceOf, loadDevices, newCode, newDevice, readHosts, saveDevices, serveOff, serveOn, serveState, tailscale, tryCode, type Device, type Pairing } from './remote.ts';
+import { appAction, handOffRuns, runsElsewhere, toUltron } from './ultron.ts';
 export { parseHosts } from './remote.ts';
 import { applyDraft, createEngine, discardDraft, ensureClaude, findClaude, listEngines, NAME, readEngine, removeEngine, ROOT as WORKSHOP, saveEngine, setSchedule, syncGuide } from './workshop.ts';
 import { scheduleList, startSchedule } from './schedule.ts';
@@ -181,9 +182,10 @@ function upload(b: { name?: unknown; data?: unknown }) {
 }
 
 // 화면 서버를 띄우고, 뜨면 열쇠 붙은 주소를 돌려준다. 포트가 차 있으면 그 오류(EADDRINUSE)로 끝난다 — cli 가 이미 뜬 EDITH 인지 본다.
-// runs: false(edith --no-runs) — 돌던 런 이어 가기 · 스케줄 · 공방 안내 쓰기를 하지 않는다. 같은 기기에서 다른 실행기(데스크톱 앱 등)가 같은 런 폴더를 돌릴 때 시험용으로 띄운다
+// runs: false(edith --no-runs) — 돌던 런 이어 가기 · 스케줄 · 공방 안내 쓰기 · 줄 선 런 꺼내기를 하지 않고, 런 단추는 Ultron 앱에 넘긴다(src/ultron.ts). 앱이 런을 돌리는 기기에서 앱 「폰 연결」 이 띄운다
 export function serve(port: number, { runs = true } = {}) {
   const KEY = consoleKey();
+  if (!runs) handOffRuns();   // 런은 다른 실행기(Ultron 앱)가 — 런 단추는 앱에 넘긴다(src/ultron.ts)
   let HOSTS = readHosts(), DEVICES = loadDevices(), PAIRING: Pairing | null = null;
   // 기기 열쇠 쿠키 — 1년, 원격은 https 로만 실린다(Secure)
   const deviceCookie = (hp: string, token: string, local: boolean) => `edith-${hp}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${local ? '' : '; Secure'}`;
@@ -304,6 +306,7 @@ export function serve(port: number, { runs = true } = {}) {
       if (path === '/api/settings/engine/table' && req.method === 'GET') return await readSettings(url.searchParams.get('id')).then(t => reply(res, 200, t), fail);
       if (path === '/api/settings/engine/save' && req.method === 'POST') return await saveSettings((await body(req) ?? {}) as Record<string, unknown>).then(t => reply(res, 200, t), fail);
       if (path === '/api/runs' && req.method === 'POST') {
+        if (runsElsewhere) return reply(res, 409, '이 EDITH 는 런을 돌리지 않는다(--no-runs) — 새 런은 Ultron 앱에서 시작한다');
         const b = await body(req) as { engine?: unknown; cwd?: unknown; input?: unknown; branch?: unknown; unattended?: unknown; test?: unknown; request?: unknown; pick?: unknown };
         // 요청에서 연 런이면 시작한 뒤 그 요청에 런 번호로 답한다
         const rq = typeof b.request === 'string' && b.request ? b.request : null;
@@ -434,6 +437,11 @@ export function serve(port: number, { runs = true } = {}) {
       if (ru?.[2] && req.method === 'POST') {
         const b = await body(req) as { key?: unknown; n?: unknown; text?: unknown; reason?: unknown; repo?: unknown };   // repo — 레포 줄 단추(row)의 그 줄 워크트리
         try {
+          if (runsElsewhere && ru[2] !== 'spaces') {
+            const id = Number(ru[1]);
+            await (ru[2] === 'action' ? toUltron('executor.run_action', [id, b.n, b.text, b.repo ?? null]) : toUltron('executor.act', [id, appAction(ru[2], b.key, b.reason)]));
+            return reply(res, 200, { ok: true });
+          }
           if (ru[2] === 'action') return reply(res, 200, { ok: true, ...await runAction(Number(ru[1]), b.n, b.text, b.repo) });
           if (ru[2] === 'drop') { dropRun(Number(ru[1]), b.reason); return reply(res, 200, { ok: true }); }
           if (ru[2] === 'spaces') return reply(res, 200, await closeRunSpaces(Number(ru[1])));   // 끝난 런의 워크스페이스 닫기(src/cleanup.ts)
