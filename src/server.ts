@@ -111,7 +111,8 @@ export const hostPort = (host?: string, port?: number, hosts: string[] = []) =>
   host?.match(/^(?:127\.0\.0\.1|localhost):(\d{1,5})$/)?.[1] ?? (port && host && hosts.includes(host.toLowerCase().replace(/:443$/, '')) ? String(port) : null);
 // 허용 주소 — CONFIG_DIR/hosts(src/remote.ts). 서버가 뜰 때 읽고, 설정 「폰 연결」 을 켜고 끌 때 다시 읽는다
 // 이 기기 화면인지 — 127.0.0.1 · localhost 로 온 것(SSH 터널로 연 다른 기기도 여기). 아니면 허용 주소로 온 원격(폰)
-export const isLocal = (host?: string) => /^(?:127\.0\.0\.1|localhost):\d{1,5}$/.test(host ?? '');
+// tailscale serve 는 보낸 쪽이 적은 Host 를 그대로 넘긴다 — 원격이 `Host: 127.0.0.1:<포트>` 로 이 기기 화면인 척하지 못하게, serve 가 늘 붙이는 머리(x-forwarded-* · tailscale-*)가 있으면 원격으로 본다
+export const isLocal = (h: IncomingMessage['headers']) => /^(?:127\.0\.0\.1|localhost):\d{1,5}$/.test(h.host ?? '') && !Object.keys(h).some(k => k.startsWith('x-forwarded-') || k.startsWith('tailscale-'));
 // 쓰기는 지금 주소와 같은 출처에서 온 것만(허용 주소는 tailscale serve 가 https 로 받는다)
 const sameOrigin = (origin: string | undefined, host: string) => origin === `http://${host}` || origin === `https://${host}`;
 
@@ -144,7 +145,7 @@ const cookieKey = (req: Pick<IncomingMessage, 'headers'>, port: string) => req.h
 // (다른 사이트는 Origin 이 다르고, JSON 본문은 브라우저가 사전 확인 없이 못 보낸다). 막으면 [코드, 사유], 통과면 null.
 // 이 기기 화면은 화면 열쇠(console.key), 원격(허용 주소)은 폰마다 준 기기 열쇠만 받는다. 연결 코드로 기기 열쇠를 받는 /api/pair 만 열쇠 없이.
 export function refuse(req: Pick<IncomingMessage, 'method' | 'headers'>, path: string, hp: string, key: string, devices: Device[] = []): [number, string] | null {
-  const local = isLocal(req.headers.host), c = cookieKey(req, hp);
+  const local = isLocal(req.headers), c = cookieKey(req, hp);
   if (path.startsWith('/api/') && path !== '/api/pair' && !(local ? same(c, key) : deviceOf(devices, c)))
     return [401, local ? '열쇠 없음 — 터미널에서 edith 를 다시 치면 열쇠 붙은 주소로 열린다' : '연결 안 됨 — PC 의 EDITH 설정 「폰 연결」 에서 연결 코드를 받아 넣는다'];
   if (req.method !== 'GET' && (req.method !== 'POST' || !sameOrigin(req.headers.origin, req.headers.host ?? '') || !req.headers['content-type']?.startsWith('application/json')))
@@ -202,7 +203,7 @@ export function serve(port: number, { runs = true } = {}) {
     const hp = hostPort(req.headers.host, port, HOSTS);
     if (!hp) return reply(res, 403, 'host');
     const url = new URL(req.url ?? '/', 'http://x'), path = url.pathname;
-    const local = isLocal(req.headers.host);
+    const local = isLocal(req.headers);
     // 연결 코드 붙은 주소(폰이 PC 화면의 QR 로 연다) — 맞으면 그 폰 기기 열쇠를 쿠키로 주고 주소에서 코드를 지운다
     if (url.searchParams.has('pair') && !local) {
       const t = tryCode(PAIRING, url.searchParams.get('pair') ?? '');
@@ -630,7 +631,7 @@ export function serve(port: number, { runs = true } = {}) {
       const f = resolve(WEB, `.${decodeURIComponent(path)}`);
       const file = f.startsWith(WEB + sep) && existsSync(f) && statSync(f).isFile() ? f : join(WEB, 'index.html');
       if (!existsSync(file)) return reply(res, 503, 'web/dist 없음 — npm run build');
-      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" });
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'x-frame-options': 'DENY', 'content-security-policy': "script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" });   // script-src — 화면에 그대로 넣는 HTML(답 카드 · diff · 터미널 글자)에 스크립트가 섞여도 돌지 않게
       res.end(readFileSync(file));
     } catch (e) { reply(res, 500, firstLine(e)); }
   });

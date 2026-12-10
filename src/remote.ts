@@ -40,7 +40,9 @@ export function saveDevices(list: Device[], file = DEVICES_FILE) {
 export const newDevice = (name: string, now = Date.now()): Device =>
   ({ id: randomBytes(6).toString('hex'), name: name.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 40) || '폰', token: randomBytes(24).toString('base64url'), created: now });
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
-export const deviceOf = (list: Device[], token?: string) => token ? list.find(d => same(d.token, token)) : undefined;
+// 기기 열쇠는 만든 지 1년까지(쿠키 수명과 같다) — 지나면 연결 코드로 다시 연결한다
+export const DEVICE_MS = 365 * 24 * 3600_000;
+export const deviceOf = (list: Device[], token?: string, now = Date.now()) => token ? list.find(d => same(d.token, token) && now - d.created < DEVICE_MS) : undefined;
 // 기기 이름 — 폰 브라우저 정보에서 대강(바꾸지 않으면 이것)
 export const deviceName = (ua = '') => /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : '폰';
 

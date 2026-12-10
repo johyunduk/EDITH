@@ -24,9 +24,12 @@ test('기기 열쇠 — 저장 · 다시 읽기 · 맞는 열쇠만, 깨진 파�
   assert.equal(b.name, '폰');
   saveDevices([a, b], file);
   const back = loadDevices(file);
-  assert.equal(deviceOf(back, a.token)?.id, a.id);
-  assert.equal(deviceOf(back, `${a.token}x`), undefined);
+  assert.equal(deviceOf(back, a.token, 10)?.id, a.id);
+  assert.equal(deviceOf(back, `${a.token}x`, 10), undefined);
   assert.equal(deviceOf(back, undefined), undefined);
+  // 만든 지 1년이 지난 열쇠는 받지 않는다
+  assert.equal(deviceOf(back, a.token, a.created + 364 * 24 * 3600_000)?.id, a.id);
+  assert.equal(deviceOf(back, a.token, a.created + 366 * 24 * 3600_000), undefined);
   writeFileSync(file, '{깨짐');
   assert.deepEqual(loadDevices(file), []);
   assert.equal(deviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'), 'iPhone');
@@ -68,4 +71,8 @@ test('원격(허용 주소)은 기기 열쇠만 — 화면 열쇠는 안 받고,
   assert.equal(refuse({ ...post, headers: { ...post.headers, origin: 'https://evil.com' } }, '/api/pair', '4320', KEY, [])?.[0], 403);
   // 이 기기 화면은 그대로 화면 열쇠
   assert.equal(refuse({ method: 'GET', headers: { host: '127.0.0.1:4320', cookie: `edith-4320=${dev.token}` } }, '/api/herdr', '4320', KEY, [dev])?.[0], 401);
+  // tailscale serve 로 온 요청이 Host 를 이 기기 주소로 속여도 화면 열쇠를 받지 않는다(기기 열쇠만)
+  const spoof = (cookie: string) => ({ method: 'GET', headers: { host: '127.0.0.1:4320', 'x-forwarded-for': '100.70.1.1', 'tailscale-user-login': 'a@b', cookie } });
+  assert.equal(refuse(spoof(`edith-4320=${KEY}`), '/api/herdr', '4320', KEY, [dev])?.[0], 401);
+  assert.equal(refuse(spoof(`edith-4320=${dev.token}`), '/api/herdr', '4320', KEY, [dev]), null);
 });
